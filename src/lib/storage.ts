@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   userPersona: '',
   theme: 'paper',
   thinkingMode: 'off',
-  memoryEnabled: true,
+  memoryEnabled: false,
   maxHistoryMessages: 30,
   temperature: null,
   fontSize: 'md',

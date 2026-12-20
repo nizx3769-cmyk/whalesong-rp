@@ -65,7 +65,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
                 className={`seg-btn ${memoryEnabled ? 'active' : ''}`}
                 onClick={() => onToggleEnabled(true)}
               >
-                开启（推荐）
+                开启
               </button>
               <button
                 type="button"

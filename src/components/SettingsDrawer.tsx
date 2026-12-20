@@ -137,7 +137,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 className={`seg-btn ${settings.memoryEnabled ? 'active' : ''}`}
                 onClick={() => onChange({ memoryEnabled: true })}
               >
-                开启（推荐）
+                开启
               </button>
               <button
                 type="button"
