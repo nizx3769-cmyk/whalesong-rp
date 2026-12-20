@@ -36,7 +36,7 @@ npm run dev
 1. 在 GitHub 上新建一个空仓库（Public 或 Private 都可以，Private 仓库同样有免费 Actions 分钟数）。
 2. 在本项目目录推送代码（本地没有 API Key，`.gitignore` 已自动排除 `node_modules` / `dist` / `*.apk` / 签名文件）：
    ```bash
-   cd C:\Users\Administrator\.gemini\antigravity\scratch\whalesong-rp
+   cd whalesong-rp
    git init
    git branch -M main
    git add .
