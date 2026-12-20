@@ -83,6 +83,10 @@ export interface ChatSession {
   characterId: string;
   title: string;
   messages: ChatMessage[];
+  /** 增量剧情回顾（长记忆），防止早期消息被裁剪后失忆 */
+  summary?: string;
+  /** 已写入剧情回顾的历史消息 ID（用 ID 追踪避免删除/编辑消息引起下标错位） */
+  summarizedIds?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -100,6 +104,7 @@ export interface AppSettings {
   userPersona: string;
   theme: ThemeMode;
   thinkingMode: ThinkingMode;
+  memoryEnabled: boolean;
   maxHistoryMessages: number;
   temperature: number | null;
   fontSize: 'sm' | 'md' | 'lg';

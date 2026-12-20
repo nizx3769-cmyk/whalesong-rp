@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Edit3,
   Menu,
@@ -21,10 +22,12 @@ import type { AppSettings, BackupPayload, CharacterCard, ChatMessage, ChatSessio
 import { BUILTIN_PRESETS, compilePresetMessages } from './lib/presetCompiler';
 import { streamChatCompletion } from './lib/chatClient';
 import { isNativeAndroid } from './lib/nativeStream';
+import { splitHistoryForMemory, summarizeHistoryBatch } from './lib/memory';
 import { buildBackup, dbApi, downloadTextFile, loadSettings, saveSettings } from './lib/storage';
 import { SetupView } from './components/SetupView';
 import { CharacterModal } from './components/CharacterModal';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { MemoryModal } from './components/MemoryModal';
 import { RichNovelText } from './components/RichNovelText';
 
 function makeMsgId(): string {
@@ -77,6 +80,9 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [summarizingSessionId, setSummarizingSessionId] = useState<string | null>(null);
+  const [memoryNotice, setMemoryNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [balanceRefreshToken, setBalanceRefreshToken] = useState(0);
   const [charModal, setCharModal] = useState<{ open: boolean; target: CharacterCard | null }>({
     open: false,
@@ -91,6 +97,7 @@ export default function App() {
   const [lastStats, setLastStats] = useState<{ trimmed: number } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const summarizingRef = useRef<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
@@ -114,6 +121,16 @@ export default function App() {
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) || null,
     [sessions, activeSessionId],
+  );
+  const memoryInfo = useMemo(
+    () =>
+      splitHistoryForMemory(
+        activeSession?.messages || [],
+        activeSession?.summarizedIds,
+        settings.maxHistoryMessages,
+        settings.memoryEnabled,
+      ),
+    [activeSession?.messages, activeSession?.summarizedIds, settings.maxHistoryMessages, settings.memoryEnabled],
   );
 
   useEffect(() => {
@@ -270,6 +287,55 @@ export default function App() {
     }
   };
 
+  const runIncrementalSummary = async (
+    targetSession: ChatSession,
+    batch: ChatMessage[],
+    charName: string,
+    silent = true,
+  ) => {
+    if (batch.length === 0 || !settings.apiKey.trim()) return;
+    if (summarizingRef.current.has(targetSession.id)) return;
+    summarizingRef.current.add(targetSession.id);
+    setSummarizingSessionId(targetSession.id);
+    if (!silent) setMemoryNotice(null);
+
+    try {
+      const updatedSummary = await summarizeHistoryBatch({
+        settings,
+        existingSummary: targetSession.summary,
+        batch,
+        charName,
+      });
+      const newIds = batch.map((m) => m.id);
+      let nextToSave: ChatSession | null = null;
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.id !== targetSession.id) return s;
+          const mergedIds = Array.from(new Set([...(s.summarizedIds || []), ...newIds]));
+          nextToSave = { ...s, summary: updatedSummary, summarizedIds: mergedIds, updatedAt: Date.now() };
+          return nextToSave;
+        }),
+      );
+      if (nextToSave) {
+        await dbApi.saveSession(nextToSave);
+      }
+      if (!silent) {
+        setMemoryNotice({ kind: 'ok', text: `已将 ${batch.length} 条较早对话整理进剧情回顾。` });
+      }
+      setBalanceRefreshToken((n) => n + 1);
+    } catch (e) {
+      if (!silent) {
+        setMemoryNotice({
+          kind: 'error',
+          text: `整理失败（已保留原有回顾）：${e instanceof Error ? e.message : '网络异常'}`,
+        });
+      }
+    } finally {
+      summarizingRef.current.delete(targetSession.id);
+      setSummarizingSessionId((cur) => (cur === targetSession.id ? null : cur));
+    }
+  };
+
   const runCompletion = async (
     baseSession: ChatSession,
     historyForPrompt: ChatMessage[],
@@ -289,16 +355,25 @@ export default function App() {
     setIsStreaming(true);
     stickToBottomRef.current = true;
 
+    const memSplit = splitHistoryForMemory(
+      historyForPrompt,
+      baseSession.summarizedIds,
+      settings.maxHistoryMessages,
+      settings.memoryEnabled,
+    );
     const compiled = compilePresetMessages({
       preset: activePreset.data,
       character: activeChar,
       userName: settings.userName,
       userPersona: settings.userPersona,
-      history: historyForPrompt,
-      maxHistoryMessages: settings.maxHistoryMessages,
+      history: memSplit.activeHistory,
+      memorySummary: settings.memoryEnabled ? baseSession.summary : undefined,
+      maxHistoryMessages: settings.memoryEnabled
+        ? Math.max(memSplit.activeHistory.length, settings.maxHistoryMessages)
+        : settings.maxHistoryMessages,
       mode,
     });
-    setLastStats({ trimmed: compiled.trimmedCount });
+    setLastStats({ trimmed: memSplit.trimmedCount });
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -400,12 +475,25 @@ export default function App() {
       });
 
       const finalMessages = workingMessages.map((m) => applyMsgUpdate(m, accContent, accReasoning));
-      await persistSession({
+      const savedSession: ChatSession = {
         ...updatedBase,
         messages: finalMessages,
         updatedAt: Date.now(),
-      });
+      };
+      await persistSession(savedSession);
       setBalanceRefreshToken((n) => n + 1);
+
+      if (settings.memoryEnabled) {
+        const postSplit = splitHistoryForMemory(
+          finalMessages,
+          savedSession.summarizedIds,
+          settings.maxHistoryMessages,
+          true,
+        );
+        if (postSplit.toSummarize.length > 0) {
+          void runIncrementalSummary(savedSession, postSplit.toSummarize, activeChar.name, true);
+        }
+      }
     } catch (err) {
       const isAbort = err instanceof DOMException && err.name === 'AbortError';
       if (!isAbort) {
@@ -793,6 +881,31 @@ export default function App() {
           <div className="topbar-right">
             <button
               type="button"
+              className="icon-btn"
+              onClick={() => {
+                setMemoryNotice(null);
+                setMemoryOpen(true);
+              }}
+              title="剧情回顾（长记忆）"
+              style={{ position: 'relative' }}
+            >
+              <BookOpen size={17} />
+              {activeSession?.summary?.trim() && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: 5,
+                    top: 5,
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: 'var(--accent)',
+                  }}
+                />
+              )}
+            </button>
+            <button
+              type="button"
               className="preset-pill"
               onClick={handleCyclePreset}
               title="点击快速切换预设"
@@ -1108,8 +1221,11 @@ export default function App() {
                     ? '本地/云端转发'
                     : '浏览器直连'}
               </span>
-              {lastStats && lastStats.trimmed > 0 && (
-                <span>已自动省略早期 {lastStats.trimmed} 条对话</span>
+              {summarizingSessionId === activeSession?.id ? (
+                <span>正在整理剧情回顾…</span>
+              ) : (
+                lastStats &&
+                lastStats.trimmed > 0 && <span>已自动省略早期 {lastStats.trimmed} 条对话</span>
               )}
             </div>
           </div>
@@ -1122,6 +1238,45 @@ export default function App() {
           onClose={() => setCharModal({ open: false, target: null })}
           onSave={handleSaveCharacterModal}
           onDelete={handleDeleteCharacter}
+        />
+      )}
+
+      {memoryOpen && activeSession && (
+        <MemoryModal
+          session={activeSession}
+          charName={activeChar.name}
+          memoryEnabled={settings.memoryEnabled}
+          keepCount={Math.max(4, settings.maxHistoryMessages)}
+          archivedCount={activeSession.summarizedIds?.length || 0}
+          unsummarizedCount={memoryInfo.unsummarizedCount}
+          untilNextSummary={memoryInfo.untilNextSummary}
+          isSummarizing={summarizingSessionId === activeSession.id}
+          canManualSummarize={memoryInfo.unsummarizedCount >= 4 && Boolean(settings.apiKey.trim())}
+          statusMsg={memoryNotice}
+          onToggleEnabled={(enabled) => updateSettings({ memoryEnabled: enabled })}
+          onSaveSummary={async (summary) => {
+            await persistSession({ ...activeSession, summary: summary.trim(), updatedAt: Date.now() });
+            setMemoryNotice({ kind: 'ok', text: '剧情回顾已保存。' });
+          }}
+          onManualSummarize={() => {
+            const archivedSet = new Set(activeSession.summarizedIds || []);
+            const validUnsummarized = activeSession.messages.filter(
+              (m) => m.content.trim().length > 0 && !archivedSet.has(m.id),
+            );
+            const batchSize = Math.min(Math.max(4, settings.maxHistoryMessages), validUnsummarized.length);
+            const batch = validUnsummarized.slice(0, batchSize);
+            void runIncrementalSummary(activeSession, batch, activeChar.name, false);
+          }}
+          onClearMemory={async () => {
+            await persistSession({
+              ...activeSession,
+              summary: '',
+              summarizedIds: [],
+              updatedAt: Date.now(),
+            });
+            setMemoryNotice({ kind: 'ok', text: '已清空剧情回顾与归档标记。' });
+          }}
+          onClose={() => setMemoryOpen(false)}
         />
       )}
 

@@ -38,6 +38,8 @@ export interface CompileOptions {
   userName: string;
   userPersona: string;
   history: ChatMessage[];
+  /** 可选：早期对话压缩成的剧情回顾，会注入在设定之后、近期历史之前 */
+  memorySummary?: string;
   maxHistoryMessages: number;
   mode?: 'normal' | 'continue';
 }
@@ -173,6 +175,11 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
           break;
         }
         case 'chatHistory': {
+          if (opts.memorySummary?.trim()) {
+            systemBuffer.push(
+              `【前情剧情回顾（早期已发生的事实备忘；如与后续最近对话有新进展，以最近对话为准）】\n${replaceMacros(opts.memorySummary.trim(), vars)}`,
+            );
+          }
           pushSystemBlock(messages, systemBuffer);
           prefixCharCount = messages.reduce((sum, m) => sum + m.content.length, 0);
           seenHistory = true;
@@ -208,6 +215,11 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
   }
 
   if (!seenHistory) {
+    if (opts.memorySummary?.trim()) {
+      systemBuffer.push(
+        `【前情剧情回顾（早期已发生的事实备忘；如与后续最近对话有新进展，以最近对话为准）】\n${replaceMacros(opts.memorySummary.trim(), vars)}`,
+      );
+    }
     pushSystemBlock(messages, systemBuffer);
     prefixCharCount = messages.reduce((sum, m) => sum + m.content.length, 0);
     for (const msg of activeHistory) {

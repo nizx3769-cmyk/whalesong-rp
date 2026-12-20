@@ -130,6 +130,29 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </div>
 
           <div className="field">
+            <label>自动剧情回顾（长记忆）</label>
+            <div className="seg-group">
+              <button
+                type="button"
+                className={`seg-btn ${settings.memoryEnabled ? 'active' : ''}`}
+                onClick={() => onChange({ memoryEnabled: true })}
+              >
+                开启（推荐）
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${!settings.memoryEnabled ? 'active' : ''}`}
+                onClick={() => onChange({ memoryEnabled: false })}
+              >
+                关闭
+              </button>
+            </div>
+            <span className="field-hint">
+              每攒够与下方「保留历史消息数」（当前 {settings.maxHistoryMessages} 条）相同条数的旧对话，自动总结一次写入回顾，防止聊久了忘前情。
+            </span>
+          </div>
+
+          <div className="field">
             <label>当前写作预设</label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {presets.map((p) => {
@@ -361,7 +384,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </span>
                 </div>
                 <div className="field">
-                  <label>保留历史消息数</label>
+                  <label>保留历史消息数（兼总结周期）</label>
                   <input
                     className="input"
                     type="number"

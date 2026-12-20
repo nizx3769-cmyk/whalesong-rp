@@ -11,6 +11,7 @@ import {
 } from '../src/lib/docParser';
 import { stripBubbleTags } from '../src/lib/novelFormat';
 import { formatBalanceText, isOfficialDeepSeekBaseUrl } from '../src/lib/balanceClient';
+import { buildSummaryPromptMessages, splitHistoryForMemory } from '../src/lib/memory';
 import type { ChatMessage } from '../src/types';
 
 describe('presetCompiler', () => {
@@ -176,5 +177,79 @@ describe('balanceClient helpers', () => {
         isLow: true,
       }),
     ).toBe('余额 $0.50');
+  });
+});
+
+describe('memory (剧情回顾)', () => {
+  const mkMsgs = (n: number): ChatMessage[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `m_${i + 1}`,
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: `消息内容 ${i + 1}`,
+      createdAt: i + 1,
+    }));
+
+  it('keeps all unsummarized messages up to 2x keepCount without losing turns 31-59', () => {
+    const msgs = mkMsgs(45);
+    const r = splitHistoryForMemory(msgs, [], 30, true);
+    expect(r.activeHistory.length).toBe(45);
+    expect(r.toSummarize.length).toBe(0);
+    expect(r.untilNextSummary).toBe(15);
+    expect(r.trimmedCount).toBe(0);
+  });
+
+  it('triggers exact keepCount batch summary when overflow reaches keepCount (60 for 30, 40 for 20)', () => {
+    const r30 = splitHistoryForMemory(mkMsgs(60), [], 30, true);
+    expect(r30.toSummarize.length).toBe(30);
+    expect(r30.toSummarize[0].id).toBe('m_1');
+    expect(r30.toSummarize[29].id).toBe('m_30');
+    expect(r30.untilNextSummary).toBe(0);
+
+    const r20 = splitHistoryForMemory(mkMsgs(40), [], 20, true);
+    expect(r20.toSummarize.length).toBe(20);
+    expect(r20.toSummarize[19].id).toBe('m_20');
+  });
+
+  it('skips archived IDs safely even if earlier messages were deleted', () => {
+    const msgs = mkMsgs(62).filter((m) => m.id !== 'm_5' && m.id !== 'm_10');
+    const archivedIds = Array.from({ length: 30 }, (_, i) => `m_${i + 1}`);
+    const r = splitHistoryForMemory(msgs, archivedIds, 30, true);
+    expect(r.unsummarizedCount).toBe(32);
+    expect(r.toSummarize.length).toBe(0);
+    expect(r.activeHistory[0].id).toBe('m_31');
+    expect(r.untilNextSummary).toBe(28);
+  });
+
+  it('falls back to plain sliding window when memoryEnabled is false', () => {
+    const r = splitHistoryForMemory(mkMsgs(45), [], 30, false);
+    expect(r.activeHistory.length).toBe(30);
+    expect(r.activeHistory[0].id).toBe('m_16');
+    expect(r.toSummarize.length).toBe(0);
+    expect(r.trimmedCount).toBe(15);
+  });
+
+  it('builds clean summary prompt and injects memorySummary before chat history', () => {
+    const batch = mkMsgs(2);
+    const summaryMsgs = buildSummaryPromptMessages({
+      existingSummary: '旧事实：两人初次见面。',
+      batch,
+      userName: '阿青',
+      charName: '林夏',
+    });
+    expect(summaryMsgs[1].content).toContain('旧事实：两人初次见面。');
+    expect(summaryMsgs[1].content).toContain('阿青：消息内容 1');
+    expect(summaryMsgs[1].content).toContain('林夏：消息内容 2');
+
+    const compiled = compilePresetMessages({
+      preset: BUILTIN_PRESETS[0].data,
+      character: createCharacterFromText({ name: '林夏', description: '温和店主。' }),
+      userName: '阿青',
+      userPersona: '',
+      history: batch,
+      memorySummary: '两人已在雨夜书店喝过热茶。',
+      maxHistoryMessages: 30,
+    });
+    expect(compiled.messages[0].content).toContain('【前情剧情回顾');
+    expect(compiled.messages[0].content).toContain('两人已在雨夜书店喝过热茶。');
   });
 });
