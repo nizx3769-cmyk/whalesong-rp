@@ -6,6 +6,17 @@ interface RichNovelTextProps {
   streaming?: boolean;
 }
 
+/**
+ * 清理鲸歌预设要求的 <bubble> / </bubble> 外壳标签，并在流式输出时隐藏尚未闭合的半截标签避免闪烁。
+ */
+function stripBubbleTags(raw: string, streaming?: boolean): string {
+  let out = raw.replace(/<\/?\s*bubble\s*>/gi, '');
+  if (streaming) {
+    out = out.replace(/<\/?(?:b(?:u(?:b(?:b(?:l(?:e)?)?)?)?)?)?$/i, '');
+  }
+  return out.replace(/^\s*\n+/, '').trimEnd();
+}
+
 function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
   // 将 **粗体**、*动作/斜体*、以及成对中英文引号“对白”切分渲染，不依赖 dangerouslySetInnerHTML
   const pattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|“[^”\n]+”|"[^"\n]+")/g;
@@ -48,7 +59,8 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
 }
 
 export const RichNovelText: React.FC<RichNovelTextProps> = ({ content, reasoning, streaming }) => {
-  const blocks = content.replace(/\r\n/g, '\n').split(/\n{2,}/);
+  const cleaned = stripBubbleTags(content, streaming);
+  const blocks = cleaned ? cleaned.replace(/\r\n/g, '\n').split(/\n{2,}/) : [];
 
   return (
     <div>

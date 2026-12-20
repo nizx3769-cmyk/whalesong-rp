@@ -16,3 +16,4 @@ android/captures/
 *.jks
 *.apk
 *.aab
+tsconfig.tsbuildinfo
