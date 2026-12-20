@@ -1,0 +1,9 @@
+name = "whalesong-rp-proxy"
+main = "worker/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+# 部署到公网后，强烈建议填写你的前端域名，避免被其他站点借用
+# ALLOWED_ORIGINS = "https://your-site.pages.dev"
+# 如需放行 OpenRouter / Venice / 硅基流动，取消下方注释按需填写：
+# ALLOWED_UPSTREAM_HOSTS = "openrouter.ai,api.siliconflow.cn,api.venice.ai"

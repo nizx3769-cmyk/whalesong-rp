@@ -1,0 +1,129 @@
+import type { AppSettings, BackupPayload, CharacterCard, ChatSession, PresetMeta } from '../types';
+
+const DB_NAME = 'whalesong-rp-db';
+const DB_VERSION = 1;
+const SETTINGS_KEY = 'whalesong-rp-settings-v1';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  apiKey: '',
+  baseUrl: 'https://api.deepseek.com',
+  model: 'deepseek-chat',
+  proxyUrl: '/api/chat',
+  connectionMode: 'proxy',
+  activePresetId: 'whalesong-1.0.2',
+  userName: '你',
+  userPersona: '',
+  theme: 'paper',
+  maxHistoryMessages: 30,
+  temperature: null,
+  fontSize: 'md',
+};
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return { ...DEFAULT_SETTINGS, ...parsed };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('characters')) {
+        db.createObjectStore('characters', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('sessions')) {
+        db.createObjectStore('sessions', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('customPresets')) {
+        db.createObjectStore('customPresets', { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('打开本地数据库失败'));
+  });
+}
+
+async function getAllFromStore<T>(storeName: string): Promise<T[]> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    req.onsuccess = () => resolve((req.result as T[]) || []);
+    req.onerror = () => reject(req.error || new Error(`读取 ${storeName} 失败`));
+  });
+}
+
+async function putToStore<T>(storeName: string, value: T): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error(`写入 ${storeName} 失败`));
+  });
+}
+
+async function deleteFromStore(storeName: string, id: string): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error(`删除 ${storeName} 失败`));
+  });
+}
+
+export const dbApi = {
+  getCharacters: () => getAllFromStore<CharacterCard>('characters'),
+  saveCharacter: (c: CharacterCard) => putToStore('characters', c),
+  deleteCharacter: (id: string) => deleteFromStore('characters', id),
+
+  getSessions: () => getAllFromStore<ChatSession>('sessions'),
+  saveSession: (s: ChatSession) => putToStore('sessions', s),
+  deleteSession: (id: string) => deleteFromStore('sessions', id),
+
+  getCustomPresets: () => getAllFromStore<PresetMeta>('customPresets'),
+  saveCustomPreset: (p: PresetMeta) => putToStore('customPresets', p),
+  deleteCustomPreset: (id: string) => deleteFromStore('customPresets', id),
+};
+
+export function buildBackup(params: {
+  characters: CharacterCard[];
+  sessions: ChatSession[];
+  customPresets: PresetMeta[];
+  settings: AppSettings;
+}): BackupPayload {
+  const { apiKey: _omitKey, ...safeSettings } = params.settings;
+  return {
+    format: 'whalesong-rp-backup',
+    version: 1,
+    exportedAt: Date.now(),
+    characters: params.characters,
+    sessions: params.sessions,
+    customPresets: params.customPresets,
+    settings: safeSettings,
+  };
+}
+
+export function downloadTextFile(filename: string, content: string, mime = 'application/json;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

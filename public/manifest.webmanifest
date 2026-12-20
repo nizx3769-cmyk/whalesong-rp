@@ -1,0 +1,17 @@
+{
+  "name": "鲸歌 · 极简角色扮演",
+  "short_name": "鲸歌 RP",
+  "description": "填入 API Key 与人设即可开聊的极简 AI 互动小说客户端，内置鲸歌·大肥鱼 v1.0.2 预设。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f0e6",
+  "theme_color": "#1f3b5c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
