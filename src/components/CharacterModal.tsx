@@ -152,15 +152,14 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             {analysis && (
               <div className="field-hint">
                 <FileText size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
-                共 <strong>{analysis.charCount.toLocaleString()}</strong> 字（约{' '}
-                <strong>{analysis.approxTokens.toLocaleString()}</strong> tokens）
+                共 <strong>{analysis.charCount.toLocaleString()}</strong> 字（原文完整保留给 AI 理解）
               </div>
             )}
           </div>
 
           {analysis && analysis.charCount > LONG_DOC_WARN_CHARS && (
             <div className="banner warn">
-              <span>文档超过 2.5 万字，可能会增加每轮 token 消耗或接近模型上下文上限。</span>
+              <span>文档超过 2.5 万字，每轮费用可能会相对偏高或响应变慢。</span>
             </div>
           )}
 

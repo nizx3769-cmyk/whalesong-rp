@@ -77,6 +77,7 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [balanceRefreshToken, setBalanceRefreshToken] = useState(0);
   const [charModal, setCharModal] = useState<{ open: boolean; target: CharacterCard | null }>({
     open: false,
     target: null,
@@ -87,9 +88,7 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState('');
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
-  const [lastStats, setLastStats] = useState<{ prefixChars: number; totalChars: number; trimmed: number } | null>(
-    null,
-  );
+  const [lastStats, setLastStats] = useState<{ trimmed: number } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -275,8 +274,10 @@ export default function App() {
     baseSession: ChatSession,
     historyForPrompt: ChatMessage[],
     mode: 'normal' | 'continue' = 'normal',
-    appendToLastAssistant = false,
+    options?: { appendToLastAssistant?: boolean; addVariant?: boolean },
   ) => {
+    const appendToLastAssistant = Boolean(options?.appendToLastAssistant);
+    const addVariant = Boolean(options?.addVariant);
     if (!activeChar) return;
     if (!settings.apiKey.trim()) {
       setErrorBanner('请先在右上角「设置」中填入你的 DeepSeek API Key，然后再发送消息。');
@@ -297,11 +298,7 @@ export default function App() {
       maxHistoryMessages: settings.maxHistoryMessages,
       mode,
     });
-    setLastStats({
-      prefixChars: compiled.prefixCharCount,
-      totalChars: compiled.totalCharCount,
-      trimmed: compiled.trimmedCount,
-    });
+    setLastStats({ trimmed: compiled.trimmedCount });
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -310,12 +307,45 @@ export default function App() {
     let workingMessages: ChatMessage[];
     let baseContent = '';
     let baseReasoning = '';
+    let variantIndex = 0;
+    let prevVariants: string[] | undefined;
+    let prevReasonings: string[] | undefined;
 
-    if (appendToLastAssistant && baseSession.messages.at(-1)?.role === 'assistant') {
-      const last = baseSession.messages[baseSession.messages.length - 1];
-      assistantMsgId = last.id;
-      baseContent = last.content;
-      baseReasoning = last.reasoning || '';
+    const lastMsg = baseSession.messages.at(-1);
+    if (addVariant && lastMsg?.role === 'assistant') {
+      assistantMsgId = lastMsg.id;
+      prevVariants = lastMsg.variants?.length ? [...lastMsg.variants] : [lastMsg.content];
+      prevReasonings =
+        lastMsg.variantReasonings?.length === prevVariants.length
+          ? [...lastMsg.variantReasonings]
+          : prevVariants.map((_, i) => (i === (lastMsg.activeVariant ?? 0) ? lastMsg.reasoning || '' : ''));
+      variantIndex = prevVariants.length;
+      prevVariants.push('');
+      prevReasonings.push('');
+      workingMessages = baseSession.messages.map((m) =>
+        m.id === assistantMsgId
+          ? {
+              ...m,
+              content: '',
+              reasoning: '',
+              variants: prevVariants,
+              variantReasonings: prevReasonings,
+              activeVariant: variantIndex,
+            }
+          : m,
+      );
+    } else if (appendToLastAssistant && lastMsg?.role === 'assistant') {
+      assistantMsgId = lastMsg.id;
+      baseContent = lastMsg.content;
+      baseReasoning = lastMsg.reasoning || '';
+      if (lastMsg.variants?.length) {
+        prevVariants = [...lastMsg.variants];
+        prevReasonings =
+          lastMsg.variantReasonings?.length === prevVariants.length
+            ? [...lastMsg.variantReasonings]
+            : prevVariants.map(() => '');
+        variantIndex = lastMsg.activeVariant ?? prevVariants.length - 1;
+      }
       workingMessages = [...baseSession.messages];
     } else {
       assistantMsgId = makeMsgId();
@@ -324,6 +354,18 @@ export default function App() {
         { id: assistantMsgId, role: 'assistant', content: '', reasoning: '', createdAt: Date.now() },
       ];
     }
+
+    const applyMsgUpdate = (m: ChatMessage, content: string, reasoning: string): ChatMessage => {
+      if (m.id !== assistantMsgId) return m;
+      if (prevVariants && prevReasonings) {
+        const nextV = [...prevVariants];
+        const nextR = [...prevReasonings];
+        nextV[variantIndex] = content;
+        nextR[variantIndex] = reasoning;
+        return { ...m, content, reasoning, variants: nextV, variantReasonings: nextR, activeVariant: variantIndex };
+      }
+      return { ...m, content, reasoning };
+    };
 
     const updatedBase: ChatSession = {
       ...baseSession,
@@ -350,41 +392,35 @@ export default function App() {
               if (s.id !== updatedBase.id) return s;
               return {
                 ...s,
-                messages: s.messages.map((m) =>
-                  m.id === assistantMsgId ? { ...m, content: accContent, reasoning: accReasoning } : m,
-                ),
+                messages: s.messages.map((m) => applyMsgUpdate(m, accContent, accReasoning)),
               };
             }),
           );
         },
       });
 
-      const finalMessages = workingMessages.map((m) =>
-        m.id === assistantMsgId ? { ...m, content: accContent, reasoning: accReasoning } : m,
-      );
+      const finalMessages = workingMessages.map((m) => applyMsgUpdate(m, accContent, accReasoning));
       await persistSession({
         ...updatedBase,
         messages: finalMessages,
         updatedAt: Date.now(),
       });
+      setBalanceRefreshToken((n) => n + 1);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        const stoppedMessages = workingMessages
-          .map((m) => (m.id === assistantMsgId ? { ...m, content: accContent, reasoning: accReasoning } : m))
-          .filter((m) => m.id !== assistantMsgId || m.content.trim().length > 0 || appendToLastAssistant);
-        await persistSession({
-          ...updatedBase,
-          messages: stoppedMessages,
-          updatedAt: Date.now(),
-        });
-      } else {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (!isAbort) {
         setErrorBanner(err instanceof Error ? err.message : '请求失败，请稍后重试。');
-        const keptMessages = workingMessages.filter(
-          (m) => m.id !== assistantMsgId || m.content.trim().length > 0 || appendToLastAssistant,
-        );
+      }
+      if (addVariant && !accContent.trim() && lastMsg) {
+        // 换一条失败且未输出文字时，无损回滚到原来的候选回复
+        await persistSession({ ...baseSession, updatedAt: Date.now() });
+      } else {
+        const cleanedMessages = workingMessages
+          .map((m) => applyMsgUpdate(m, accContent, accReasoning))
+          .filter((m) => m.id !== assistantMsgId || m.content.trim().length > 0 || appendToLastAssistant || addVariant);
         await persistSession({
           ...updatedBase,
-          messages: keptMessages,
+          messages: cleanedMessages,
           updatedAt: Date.now(),
         });
       }
@@ -427,29 +463,50 @@ export default function App() {
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
 
     await persistSession(nextSession);
-    await runCompletion(nextSession, nextSession.messages, 'normal', false);
+    await runCompletion(nextSession, nextSession.messages, 'normal');
   };
 
   const handleGenerateOpening = async () => {
     if (isStreaming || !activeChar) return;
     const sess = await ensureSession();
     if (!sess) return;
-    await runCompletion(sess, [], 'normal', false);
+    await runCompletion(sess, [], 'normal');
   };
 
   const handleContinue = async () => {
     if (isStreaming || !activeSession || activeSession.messages.length === 0) return;
     const lastIsAssistant = activeSession.messages.at(-1)?.role === 'assistant';
-    await runCompletion(activeSession, activeSession.messages, 'continue', lastIsAssistant);
+    await runCompletion(activeSession, activeSession.messages, 'continue', {
+      appendToLastAssistant: lastIsAssistant,
+    });
   };
 
   const handleRegenerate = async () => {
     if (isStreaming || !activeSession || activeSession.messages.length === 0) return;
     const last = activeSession.messages[activeSession.messages.length - 1];
-    const trimmed = last.role === 'assistant' ? activeSession.messages.slice(0, -1) : activeSession.messages;
-    const nextSession: ChatSession = { ...activeSession, messages: trimmed, updatedAt: Date.now() };
-    await persistSession(nextSession);
-    await runCompletion(nextSession, trimmed, 'normal', false);
+    if (last.role === 'assistant') {
+      const historyWithoutLast = activeSession.messages.slice(0, -1);
+      await runCompletion(activeSession, historyWithoutLast, 'normal', { addVariant: true });
+      return;
+    }
+    await runCompletion(activeSession, activeSession.messages, 'normal');
+  };
+
+  const handleSwitchVariant = async (msgId: string, delta: number) => {
+    if (!activeSession || isStreaming) return;
+    const nextMsgs = activeSession.messages.map((m) => {
+      if (m.id !== msgId || !m.variants?.length) return m;
+      const count = m.variants.length;
+      const cur = m.activeVariant ?? count - 1;
+      const targetIdx = (cur + delta + count) % count;
+      return {
+        ...m,
+        activeVariant: targetIdx,
+        content: m.variants[targetIdx],
+        reasoning: m.variantReasonings?.[targetIdx] || '',
+      };
+    });
+    await persistSession({ ...activeSession, messages: nextMsgs, updatedAt: Date.now() });
   };
 
   const handleDeleteMessage = async (msgId: string) => {
@@ -465,9 +522,17 @@ export default function App() {
 
   const handleSaveEditMessage = async (msgId: string) => {
     if (!activeSession || isStreaming) return;
-    const nextMsgs = activeSession.messages.map((m) =>
-      m.id === msgId ? { ...m, content: editingText.trim() || m.content } : m,
-    );
+    const nextMsgs = activeSession.messages.map((m) => {
+      if (m.id !== msgId) return m;
+      const updated = editingText.trim() || m.content;
+      if (m.variants?.length) {
+        const idx = m.activeVariant ?? m.variants.length - 1;
+        const nextV = [...m.variants];
+        nextV[idx] = updated;
+        return { ...m, content: updated, variants: nextV };
+      }
+      return { ...m, content: updated };
+    });
     await persistSession({
       ...activeSession,
       title: formatSessionTitle(nextMsgs),
@@ -540,7 +605,7 @@ export default function App() {
     return (
       <>
         <SetupView
-          apiKey={settings.apiKey}
+          settings={settings}
           onApiKeyChange={(k) => updateSettings({ apiKey: k })}
           userName={settings.userName}
           onUserNameChange={(name) => updateSettings({ userName: name })}
@@ -741,7 +806,10 @@ export default function App() {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsOpen(true);
+                setBalanceRefreshToken((n) => n + 1);
+              }}
               title="设置与 API Key"
             >
               <Settings size={18} />
@@ -797,7 +865,9 @@ export default function App() {
                   已就绪：{activeChar.name}
                 </div>
                 <div style={{ fontSize: 13.5, maxWidth: 420, lineHeight: 1.6 }}>
-                  {activeChar.scenario || activeChar.description.slice(0, 120)}
+                  {(activeChar.scenario || activeChar.description.slice(0, 120))
+                    .replaceAll('{{user}}', settings.userName.trim() || '你')
+                    .replaceAll('{{char}}', activeChar.name || '角色')}
                   {(!activeChar.scenario && activeChar.description.length > 120) ? '…' : ''}
                 </div>
                 <button
@@ -865,12 +935,33 @@ export default function App() {
 
                   {!isEditing && !(isStreaming && isLast) && (
                     <div className="msg-actions">
+                      {!isUser && msg.variants && msg.variants.length > 1 && (
+                        <div className="variant-switcher">
+                          <button
+                            type="button"
+                            title="上一条候选"
+                            onClick={() => void handleSwitchVariant(msg.id, -1)}
+                          >
+                            ‹
+                          </button>
+                          <span>
+                            {(msg.activeVariant ?? msg.variants.length - 1) + 1} / {msg.variants.length}
+                          </span>
+                          <button
+                            type="button"
+                            title="下一条候选"
+                            onClick={() => void handleSwitchVariant(msg.id, 1)}
+                          >
+                            ›
+                          </button>
+                        </div>
+                      )}
                       {isLast && !isUser && (
                         <>
                           <button
                             type="button"
                             className="icon-btn sm"
-                            title="重新生成"
+                            title="换一条（保留旧回复可切换）"
                             onClick={() => void handleRegenerate()}
                             disabled={isStreaming}
                           >
@@ -961,7 +1052,7 @@ export default function App() {
                 disabled={isStreaming || !activeSession || activeSession.messages.length === 0}
               >
                 <RefreshCw size={11} />
-                重写上条
+                换一条
               </button>
             </div>
 
@@ -1009,18 +1100,16 @@ export default function App() {
 
             <div className="composer-status">
               <span>
-                预设：{activePreset.name} v{activePreset.version} · 模式：
+                预设：{activePreset.name} v{activePreset.version} ·{' '}
+                {settings.thinkingMode === 'on' ? '深想' : '快聊'} ·{' '}
                 {isNativeAndroid()
                   ? '安卓原生直连'
                   : settings.connectionMode === 'proxy'
                     ? '本地/云端转发'
                     : '浏览器直连'}
               </span>
-              {lastStats && (
-                <span>
-                  前缀约 {Math.round(lastStats.prefixChars / 100) / 10}k 字
-                  {lastStats.trimmed > 0 ? ` · 已自动省略早期 ${lastStats.trimmed} 条` : ''}
-                </span>
+              {lastStats && lastStats.trimmed > 0 && (
+                <span>已自动省略早期 {lastStats.trimmed} 条对话</span>
               )}
             </div>
           </div>
@@ -1039,6 +1128,7 @@ export default function App() {
       {settingsOpen && (
         <SettingsDrawer
           settings={settings}
+          balanceRefreshToken={balanceRefreshToken}
           onChange={updateSettings}
           presets={allPresets}
           onImportPreset={async (p) => {

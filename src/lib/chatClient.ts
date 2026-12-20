@@ -1,6 +1,7 @@
 import type { ApiMessage } from './presetCompiler';
 import type { AppSettings } from '../types';
 import { isNativeAndroid, nativePostStream } from './nativeStream';
+import { isOfficialDeepSeekBaseUrl } from './balanceClient';
 
 export interface StreamCallbacks {
   onDelta: (textChunk: string, reasoningChunk?: string) => void;
@@ -68,6 +69,9 @@ export async function streamChatCompletion(
     messages,
     stream: true,
   };
+  if (isOfficialDeepSeekBaseUrl(settings.baseUrl)) {
+    payload.thinking = { type: settings.thinkingMode === 'on' ? 'enabled' : 'disabled' };
+  }
   if (settings.temperature !== null && Number.isFinite(settings.temperature)) {
     payload.temperature = settings.temperature;
   }

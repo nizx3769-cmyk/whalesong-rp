@@ -72,16 +72,22 @@ npm run dev
 
 ---
 
-## 三、核心特性
+## 四、核心特性
 
-- **内置最新预设**：`鲸歌·大肥鱼 v1.0.2（DeepSeek 特化版）` 与 `伊薇娅·织语 v1.1.1`，并支持导入任意 Tavo / SillyTavern Chat Completion 预设 JSON。
-- **自动吃满前缀缓存**：按 `prompt_order` 把固定规则与角色设定合并放在 `chatHistory` 之前，降低长对话 token 成本。
-- **整份设定直入（零拆解负担）**：纯浏览器解析 `.docx`（基于 `fflate` 解压 `word/document.xml`）、`.txt`、`.md` 或大段粘贴文本，原文完整保留给模型（避免正则误拆丢信息），自动猜标题、预览识别到的开场白、统计字数与估算 token（旧版二进制 `.doc` 请另存为 `.docx` 或复制粘贴）。
-- **新手友好交互**：暖纸/夜读双主题、动作（`*斜体*`）与“对白”自然分区渲染、思考过程折叠、一键切人称/原话保留/续写/重写/编辑/删除、本地多角色多会话、一键备份与恢复。
+- **内置最新预设**：`鲸歌·大肥鱼 v1.0.2（DeepSeek 特化版）` 与 `伊薇娅·织语 v1.1.1`，并支持导入任意 Tavo / SillyTavern Chat Completion 预设 JSON（带字段类型深校验）。
+- **整份设定直入 + 五格填空模板**：纯浏览器解析 `.docx`（基于 `fflate` 解压 `word/document.xml`，限制文件 10 MB / 解压正文 20 MB 防卡顿）、`.txt`、`.md` 或大段粘贴文本；没有现成文档时也可切换新手五格填空模板。
+- **Key 验证与实时余额**：接入 DeepSeek 官方 `GET /user/balance`（网页代理、本地代理与安卓原生均已打通），仅在打开设置、改 Key 防抖 800ms、每轮回复后或手动刷新时查询，不做后台轮询。
+- **快聊 / 深想切换 & 多候选「换一条」**：默认关闭 DeepSeek 思考模式（更快更省余额，且温度参数可生效）；重写回复时保留旧候选，支持左右切换。
+- **自动吃满前缀缓存 & 规则取舍**：按 `prompt_order` 把固定规则与设定原文放在历史之前，并明确「用户设定与本轮消息 > 预设通用写法」。
 - **开放兼容**：默认 DeepSeek 官方 `deepseek-flash`（当前对应 **`DeepSeek-V4.1-Flash-1214`**，与鲸歌 v1.0.2 调校基准一致；旧 `deepseek-chat` 已下线），在折叠的「高级设置」里可随时切换 `deepseek-v4-pro` 或其他 OpenAI 兼容 API。
 
 ---
 
-## 四、致谢与许可
+## 五、测试与许可
 
-内置预设 JSON 原文件来自开源社区项目 [AozoraCynthiAStudio/Aozora-Tavo-Novel-Presets](https://github.com/AozoraCynthiAStudio/Aozora-Tavo-Novel-Presets)，遵循 **MIT License**（`Copyright (c) 2026 AozoraCynthiA`），完整许可文本见 `src/presets/UPSTREAM_MIT_LICENSE.txt`。
+```bash
+npm test      # 运行 Vitest 单元测试
+npm run build # 类型检查与生产构建
+```
+
+本项目自有代码采用 **MIT License**（见根目录 `LICENSE`）。内置预设 JSON 原文件来自开源社区项目 [AozoraCynthiAStudio/Aozora-Tavo-Novel-Presets](https://github.com/AozoraCynthiAStudio/Aozora-Tavo-Novel-Presets)，遵循其 **MIT License**（`Copyright (c) 2026 AozoraCynthiA`），完整许可文本见 `src/presets/UPSTREAM_MIT_LICENSE.txt`。

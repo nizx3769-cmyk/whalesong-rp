@@ -14,68 +14,81 @@ export function estimateTokens(text: string): number {
   return Math.round(cjk * 0.65 + nonCjk * 0.28);
 }
 
+export const MAX_SETTING_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_DOCX_XML_BYTES = 20 * 1024 * 1024; // 20 MB 解压上限，防 zip 炸弹
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 /**
- * 纯浏览器解析 .docx（ZIP 内 word/document.xml），保留段落、换行与表格文本顺序
+ * 轻量纯 JS 解析 Word document.xml 的段落、换行与制表符，兼容浏览器和 Node（单测）。
  */
-function extractDocxText(buffer: ArrayBuffer): string {
-  const entries = unzipSync(new Uint8Array(buffer));
-  const docBytes = entries['word/document.xml'];
-  if (!docBytes) {
-    throw new Error('这份 .docx 文件缺少正文数据（word/document.xml），请确认文件未损坏。');
-  }
-
-  const xmlString = strFromU8(docBytes);
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xmlString, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length > 0) {
-    throw new Error('解析 Word 正文 XML 失败，可以尝试全选复制粘贴进来。');
-  }
-
+export function extractTextFromWordXml(xmlString: string): string {
   const paragraphs: string[] = [];
-  const walk = (node: Node) => {
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-    const el = node as Element;
-    const localName = el.localName || el.nodeName.replace(/^.*:/, '');
+  const pRegex = /<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g;
+  const tokenRegex = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)(?:\s[^>]*)?\/>/g;
 
-    if (localName === 'p') {
-      const chunks: string[] = [];
-      const readRun = (n: Node) => {
-        if (n.nodeType !== Node.ELEMENT_NODE) return;
-        const child = n as Element;
-        const ln = child.localName || child.nodeName.replace(/^.*:/, '');
-        if (ln === 't') {
-          chunks.push(child.textContent || '');
-          return;
-        }
-        if (ln === 'tab') {
-          chunks.push('\t');
-          return;
-        }
-        if (ln === 'br' || ln === 'cr') {
-          chunks.push('\n');
-          return;
-        }
-        for (let i = 0; i < child.childNodes.length; i++) {
-          readRun(child.childNodes[i]);
-        }
-      };
-      readRun(el);
-      const line = chunks.join('').replace(/\u00a0/g, ' ');
-      paragraphs.push(line.trimEnd());
-      return;
+  let pMatch: RegExpExecArray | null;
+  while ((pMatch = pRegex.exec(xmlString)) !== null) {
+    const inner = pMatch[1];
+    const parts: string[] = [];
+    tokenRegex.lastIndex = 0;
+    let tMatch: RegExpExecArray | null;
+    while ((tMatch = tokenRegex.exec(inner)) !== null) {
+      if (tMatch[1] !== undefined) {
+        parts.push(decodeXmlEntities(tMatch[1]));
+      } else if (tMatch[2] === 'tab') {
+        parts.push('\t');
+      } else {
+        parts.push('\n');
+      }
     }
-
-    for (let i = 0; i < el.childNodes.length; i++) {
-      walk(el.childNodes[i]);
-    }
-  };
-
-  walk(doc.documentElement);
+    paragraphs.push(parts.join('').replace(/\u00a0/g, ' ').trimEnd());
+  }
 
   return paragraphs
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * 纯浏览器解析 .docx（ZIP 内 word/document.xml），带解压体积保护，防 zip 炸弹。
+ */
+export function extractDocxText(buffer: ArrayBuffer): string {
+  let oversized = false;
+  const entries = unzipSync(new Uint8Array(buffer), {
+    filter(file) {
+      if (file.name !== 'word/document.xml') return false;
+      if (file.originalSize > MAX_DOCX_XML_BYTES) {
+        oversized = true;
+        return false;
+      }
+      return true;
+    },
+  });
+
+  if (oversized) {
+    throw new Error('文档解压后正文超过 20 MB，已拒绝读取以保护手机内存。');
+  }
+
+  const docBytes = entries['word/document.xml'];
+  if (!docBytes) {
+    throw new Error('这份 .docx 文件缺少正文数据（word/document.xml），请确认文件未损坏。');
+  }
+  if (docBytes.byteLength > MAX_DOCX_XML_BYTES) {
+    throw new Error('文档解压后正文超过 20 MB，已拒绝读取以保护手机内存。');
+  }
+
+  return extractTextFromWordXml(strFromU8(docBytes));
 }
 
 export interface ParsedDocResult {
@@ -167,6 +180,11 @@ export function analyzeRawDocument(text: string, fileName?: string): ParsedDocRe
 
 export async function parseSettingFile(file: File): Promise<ParsedDocResult> {
   const lower = file.name.toLowerCase();
+
+  if (file.size > MAX_SETTING_FILE_BYTES) {
+    const mb = (file.size / 1024 / 1024).toFixed(1);
+    throw new Error(`文件过大（${mb} MB，上限 10 MB）。如果是含大量图片的 Word 文档，请删掉图片或复制正文粘贴进来。`);
+  }
 
   if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
     throw new Error('暂不支持旧版二进制 .doc 格式。请在 Word/WPS 中「另存为 .docx」，或直接全选复制粘贴进来。');

@@ -1,15 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, FileText, KeyRound, ShieldCheck, Sparkles, Upload } from 'lucide-react';
-import type { CharacterCard, PresetMeta } from '../types';
+import type { AppSettings, CharacterCard, PresetMeta } from '../types';
 import {
   analyzeRawDocument,
   createCharacterFromText,
   createSampleCharacter,
   parseSettingFile,
 } from '../lib/docParser';
+import { BalanceStatus } from './BalanceStatus';
 
 interface SetupViewProps {
-  apiKey: string;
+  settings: AppSettings;
   onApiKeyChange: (key: string) => void;
   presets: PresetMeta[];
   activePresetId: string;
@@ -22,9 +23,10 @@ interface SetupViewProps {
 }
 
 const LONG_DOC_WARN_CHARS = 25000;
+const SHORT_DOC_HINT_CHARS = 120;
 
 export const SetupView: React.FC<SetupViewProps> = ({
-  apiKey,
+  settings,
   onApiKeyChange,
   presets,
   activePresetId,
@@ -35,11 +37,19 @@ export const SetupView: React.FC<SetupViewProps> = ({
   existingCharacters,
   onResumeExisting,
 }) => {
+  const apiKey = settings.apiKey;
   const [showKey, setShowKey] = useState(false);
+  const [inputMode, setInputMode] = useState<'doc' | 'template'>('doc');
   const [rawDoc, setRawDoc] = useState('');
   const [loadedFileName, setLoadedFileName] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [useDetectedOpening, setUseDetectedOpening] = useState(true);
+  // 新手五格填空模板
+  const [tplName, setTplName] = useState('');
+  const [tplPersonality, setTplPersonality] = useState('');
+  const [tplRelation, setTplRelation] = useState('');
+  const [tplScene, setTplScene] = useState('');
+  const [tplOpening, setTplOpening] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
@@ -67,8 +77,30 @@ export const SetupView: React.FC<SetupViewProps> = ({
 
   const handleStart = () => {
     setError('');
+    if (inputMode === 'template') {
+      if (!tplName.trim() || !tplPersonality.trim()) {
+        setError('请至少填好「角色名字」和「性格与说话方式」。');
+        return;
+      }
+      const sections = [
+        `名字：${tplName.trim()}`,
+        `性格与说话方式：${tplPersonality.trim()}`,
+        tplRelation.trim() ? `与 {{user}} 的关系：${tplRelation.trim()}` : '',
+        tplScene.trim() ? `当前场景与背景：${tplScene.trim()}` : '',
+        tplOpening.trim() ? `\n【开场白】\n${tplOpening.trim()}` : '',
+      ].filter(Boolean);
+      const assembled = sections.join('\n');
+      const card = createCharacterFromText({
+        name: tplName.trim(),
+        description: assembled,
+        firstMessage: tplOpening.trim(),
+      });
+      onStart(card);
+      return;
+    }
+
     if (!rawDoc.trim()) {
-      setError('请先上传 .docx / .txt / .md 文档，或把整段设定粘贴到文本框里；也可以直接点「先试玩示例」。');
+      setError('请先上传 .docx / .txt / .md 文档，或把整段设定粘贴到文本框里；也可以切到「五格填空模板」或先试玩示例。');
       return;
     }
     const card = createCharacterFromText({
@@ -126,6 +158,7 @@ export const SetupView: React.FC<SetupViewProps> = ({
                 </button>
               </div>
             </div>
+            <BalanceStatus settings={settings} />
             <div className="field-hint">
               <KeyRound size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
               还没有 Key？前往{' '}
@@ -169,126 +202,225 @@ export const SetupView: React.FC<SetupViewProps> = ({
         <section className="step-card">
           <div className="step-title">
             <span className="step-num">3</span>
-            <span>把整份设定丢进来（无需拆分格式）</span>
+            <span>放入人物设定（无需懂格式）</span>
           </div>
 
-          <div
-            className={`dropzone ${dragOver ? 'dragover' : ''}`}
-            onClick={() => fileRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void handleFile(file);
-            }}
-          >
-            <Upload size={20} />
-            <div>
-              <strong>
-                {importing
-                  ? '正在读取文档…'
-                  : loadedFileName
-                    ? `已载入：${loadedFileName}（点击可重新选择）`
-                    : '点击或拖入 Word / 文本文档（.docx / .txt / .md）'}
-              </strong>
-            </div>
-            <div style={{ fontSize: 12 }}>
-              人设、语气口吻、世界观、防出戏规则、开场白全在一个文档里也没关系；旧版 .doc 可另存为 .docx 或直接复制粘贴
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".docx,.txt,.md,.markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleFile(file);
-                e.target.value = '';
+          <div className="seg-group">
+            <button
+              type="button"
+              className={`seg-btn ${inputMode === 'doc' ? 'active' : ''}`}
+              onClick={() => {
+                setInputMode('doc');
+                setError('');
               }}
-            />
-          </div>
-
-          <div className="field">
-            <label>或者直接整篇粘贴全部设定（原文保留，不会丢细节）</label>
-            <textarea
-              className="textarea"
-              style={{ minHeight: 160 }}
-              placeholder="不管格式多杂都可以直接粘进来——角色简介、性格、口头禅、世界设定、故事背景、防出戏要求、开场白都可以混在一起，不用分栏填写。"
-              value={rawDoc}
-              onChange={(e) => {
-                setRawDoc(e.target.value);
-                if (loadedFileName && !e.target.value.trim()) setLoadedFileName('');
+            >
+              整份上传 / 粘贴
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${inputMode === 'template' ? 'active' : ''}`}
+              onClick={() => {
+                setInputMode('template');
+                setError('');
               }}
-            />
-            {analysis && (
-              <div className="field-hint" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                <span>
-                  <FileText size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
-                  共 <strong>{analysis.charCount.toLocaleString()}</strong> 字（约{' '}
-                  <strong>{analysis.approxTokens.toLocaleString()}</strong> tokens，固定在对话前缀中可命中缓存）
-                </span>
-              </div>
-            )}
+            >
+              新手五格填空模板
+            </button>
           </div>
 
-          {analysis && analysis.charCount > LONG_DOC_WARN_CHARS && (
-            <div className="banner warn">
-              <span>
-                这份文档较长（超过 2.5 万字），每轮前缀占用较多上下文窗口与 token 费用；若遇到报错或变慢，可精简掉不常用的重复草稿。
-              </span>
-            </div>
-          )}
-
-          {analysis?.detectedOpening && (
-            <div className="banner ok" style={{ flexDirection: 'column', gap: 6 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
-                <input
-                  type="checkbox"
-                  checked={useDetectedOpening}
-                  onChange={(e) => setUseDetectedOpening(e.target.checked)}
-                />
-                <span>检测到文档里包含开场白，直接作为第一条消息发出来</span>
-              </label>
+          {inputMode === 'doc' ? (
+            <>
               <div
-                style={{
-                  fontSize: 12.5,
-                  color: 'var(--ink-muted)',
-                  maxHeight: 68,
-                  overflow: 'hidden',
-                  lineHeight: 1.5,
+                className={`dropzone ${dragOver ? 'dragover' : ''}`}
+                onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void handleFile(file);
                 }}
               >
-                {analysis.detectedOpening.slice(0, 140)}
-                {analysis.detectedOpening.length > 140 ? '…' : ''}
+                <Upload size={20} />
+                <div>
+                  <strong>
+                    {importing
+                      ? '正在读取文档…'
+                      : loadedFileName
+                        ? `已载入：${loadedFileName}（点击可重新选择）`
+                        : '点击或拖入 Word / 文本文档（.docx / .txt / .md）'}
+                  </strong>
+                </div>
+                <div style={{ fontSize: 12 }}>
+                  人设、语气、背景、防出戏规则、开场白都在一个文档里也没关系；支持 10 MB 以内文件（旧版 .doc 请另存为 .docx 或复制粘贴）
+                </div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".docx,.txt,.md,.markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleFile(file);
+                    e.target.value = '';
+                  }}
+                />
               </div>
-            </div>
-          )}
 
-          <div className="grid-2">
-            <div className="field">
-              <label>标题 / 角色名（选填，留空自动识别）</label>
-              <input
-                className="input"
-                placeholder={analysis?.guessedName ? `自动识别：${analysis.guessedName}` : '留空将自动从文件名或首行猜一个'}
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>你的称呼（选填）</label>
-              <input
-                className="input"
-                placeholder="默认“你”"
-                value={userName}
-                onChange={(e) => onUserNameChange(e.target.value)}
-              />
-            </div>
-          </div>
+              <div className="field">
+                <label>或者直接整篇粘贴全部设定（原文完整保留）</label>
+                <textarea
+                  className="textarea"
+                  style={{ minHeight: 160 }}
+                  placeholder="不管格式多杂都可以直接粘进来——角色简介、性格、口头禅、世界设定、故事背景、防出戏要求、开场白都可以混在一起，不用分栏填写。"
+                  value={rawDoc}
+                  onChange={(e) => {
+                    setRawDoc(e.target.value);
+                    if (loadedFileName && !e.target.value.trim()) setLoadedFileName('');
+                  }}
+                />
+                {analysis && (
+                  <div className="field-hint" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                    <span>
+                      <FileText size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
+                      共 <strong>{analysis.charCount.toLocaleString()}</strong> 字（原文完整保留给 AI 理解）
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {analysis && analysis.charCount < SHORT_DOC_HINT_CHARS && (
+                <div className="banner info">
+                  <span>
+                    这份设定比较简短，想让角色更不容易出戏的话，可以顺手补一句TA的性格、说话习惯或和你的关系（也可直接开始）。
+                  </span>
+                </div>
+              )}
+
+              {analysis && analysis.charCount > LONG_DOC_WARN_CHARS && (
+                <div className="banner warn">
+                  <span>
+                    这份文档较长（超过 2.5 万字），每轮费用会相对高一些；若遇到变慢或报错，可删掉暂时用不到的旧草稿。
+                  </span>
+                </div>
+              )}
+
+              {analysis?.detectedOpening && (
+                <div className="banner ok" style={{ flexDirection: 'column', gap: 6 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={useDetectedOpening}
+                      onChange={(e) => setUseDetectedOpening(e.target.checked)}
+                    />
+                    <span>检测到文档里包含开场白，直接作为第一条消息发出来</span>
+                  </label>
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: 'var(--ink-muted)',
+                      maxHeight: 68,
+                      overflow: 'hidden',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {analysis.detectedOpening.slice(0, 140)}
+                    {analysis.detectedOpening.length > 140 ? '…' : ''}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid-2">
+                <div className="field">
+                  <label>标题 / 角色名（选填，留空自动识别）</label>
+                  <input
+                    className="input"
+                    placeholder={analysis?.guessedName ? `自动识别：${analysis.guessedName}` : '留空将自动从文件名或首行猜一个'}
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>你的称呼（选填）</label>
+                  <input
+                    className="input"
+                    placeholder="默认“你”"
+                    value={userName}
+                    onChange={(e) => onUserNameChange(e.target.value)}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="field-hint">
+                没有现成文档？按下面五格简单写几句，会自动拼成完整设定。
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label>角色名字 *</label>
+                  <input
+                    className="input"
+                    placeholder="例如：林夏"
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>你的称呼（选填）</label>
+                  <input
+                    className="input"
+                    placeholder="默认“你”"
+                    value={userName}
+                    onChange={(e) => onUserNameChange(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>性格与说话方式 *</label>
+                <textarea
+                  className="textarea"
+                  style={{ minHeight: 74 }}
+                  placeholder="例如：温和克制、说话不急不慢、偶尔冷幽默、嘴硬心软…"
+                  value={tplPersonality}
+                  onChange={(e) => setTplPersonality(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>和你的关系（选填）</label>
+                <input
+                  className="input"
+                  placeholder="例如：常去她书店躲雨的熟客 / 多年未见的旧同学"
+                  value={tplRelation}
+                  onChange={(e) => setTplRelation(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>当前场景与背景（选填）</label>
+                <textarea
+                  className="textarea"
+                  style={{ minHeight: 68 }}
+                  placeholder="例如：夏末台风夜的旧书店，屋檐还在滴雨，你刚推门进来…"
+                  value={tplScene}
+                  onChange={(e) => setTplScene(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>开场白（选填，留空由 AI 自动开场）</label>
+                <textarea
+                  className="textarea"
+                  style={{ minHeight: 74 }}
+                  placeholder="例如：*她抬头推了下眼镜。* “这么晚还跑出来，伞没吹翻吧？”"
+                  value={tplOpening}
+                  onChange={(e) => setTplOpening(e.target.value)}
+                />
+              </div>
+            </>
+          )}
 
           {error && <div className="banner error">{error}</div>}
 

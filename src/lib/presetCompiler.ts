@@ -239,16 +239,44 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
 }
 
 export function validateCustomPreset(raw: unknown): TavPresetJson {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('预设文件不是有效的 JSON 对象');
   }
-  const obj = raw as Partial<TavPresetJson>;
+  const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.prompts) || obj.prompts.length === 0) {
     throw new Error('缺少 prompts 数组，请确认这是 Tavo / 酒馆的 Chat Completion 预设 JSON');
   }
+
+  const validRoles = new Set(['system', 'user', 'assistant', '']);
+  for (let i = 0; i < obj.prompts.length; i++) {
+    const entry = obj.prompts[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`预设第 ${i + 1} 条 prompts 不是有效对象`);
+    }
+    const e = entry as Record<string, unknown>;
+    if (typeof e.identifier !== 'string' || !e.identifier.trim()) {
+      throw new Error(`预设第 ${i + 1} 条缺少有效的 identifier 字段`);
+    }
+    if (e.content !== undefined && typeof e.content !== 'string') {
+      throw new Error(`预设「${e.identifier}」的 content 必须是文本`);
+    }
+    if (e.role !== undefined && (typeof e.role !== 'string' || !validRoles.has(e.role))) {
+      throw new Error(`预设「${e.identifier}」的 role 不受支持（${String(e.role)}）`);
+    }
+    if (e.marker !== undefined && typeof e.marker !== 'boolean') {
+      throw new Error(`预设「${e.identifier}」的 marker 必须是布尔值`);
+    }
+    if (e.enabled !== undefined && typeof e.enabled !== 'boolean') {
+      throw new Error(`预设「${e.identifier}」的 enabled 必须是布尔值`);
+    }
+  }
+
+  if (obj.prompt_order !== undefined && !Array.isArray(obj.prompt_order)) {
+    throw new Error('预设 prompt_order 字段格式错误（应为数组）');
+  }
+
   return {
-    ...obj,
-    prompts: obj.prompts,
-    prompt_order: Array.isArray(obj.prompt_order) ? obj.prompt_order : [],
+    ...(obj as unknown as TavPresetJson),
+    prompt_order: Array.isArray(obj.prompt_order) ? (obj.prompt_order as TavPresetJson['prompt_order']) : [],
   };
 }

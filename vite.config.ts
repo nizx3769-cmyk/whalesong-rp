@@ -29,22 +29,25 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
 
     if (req.method === 'OPTIONS') {
       res.statusCode = 204;
-      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Target-Url');
       res.end();
       return;
     }
 
-    if (req.method !== 'POST') {
+    if (req.method !== 'POST' && req.method !== 'GET') {
       res.statusCode = 405;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify({ error: { message: 'Method Not Allowed' } }));
       return;
     }
 
+    const defaultTarget =
+      req.method === 'GET'
+        ? 'https://api.deepseek.com/user/balance'
+        : 'https://api.deepseek.com/chat/completions';
     const rawTarget =
-      (typeof req.headers['x-target-url'] === 'string' && req.headers['x-target-url'].trim()) ||
-      'https://api.deepseek.com/chat/completions';
+      (typeof req.headers['x-target-url'] === 'string' && req.headers['x-target-url'].trim()) || defaultTarget;
 
     let targetUrl: URL;
     try {
@@ -57,6 +60,39 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
     }
 
     const hostname = targetUrl.hostname.toLowerCase();
+
+    if (req.method === 'GET') {
+      if (
+        targetUrl.protocol !== 'https:' ||
+        hostname !== 'api.deepseek.com' ||
+        targetUrl.pathname !== '/user/balance' ||
+        targetUrl.search !== ''
+      ) {
+        res.statusCode = 403;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: { message: 'GET 仅允许查询 DeepSeek 余额接口' } }));
+        return;
+      }
+      try {
+        const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+        const upstream = await fetch(targetUrl.toString(), {
+          method: 'GET',
+          headers: authHeader ? { Authorization: authHeader } : {},
+        });
+        const text = await upstream.text();
+        res.statusCode = upstream.status;
+        res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(text);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '上游连接失败';
+        res.statusCode = 502;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: { message: `查询余额失败：${message}` } }));
+      }
+      return;
+    }
+
     const isAllowed =
       (targetUrl.protocol === 'https:' && allowedHosts.has(hostname)) ||
       ((targetUrl.protocol === 'http:' || targetUrl.protocol === 'https:') && isLocalhostHost(hostname));

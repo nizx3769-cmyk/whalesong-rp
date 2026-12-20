@@ -45,6 +45,10 @@ public class SseStreamPlugin extends Plugin {
             call.reject("缺少必需参数 id 或 url");
             return;
         }
+        if (!urlStr.startsWith("https://")) {
+            call.reject("仅允许 HTTPS 接口地址");
+            return;
+        }
 
         final ActiveRequest req = new ActiveRequest();
         activeRequests.put(id, req);
@@ -54,6 +58,78 @@ public class SseStreamPlugin extends Plugin {
         call.resolve(ack);
 
         executor.execute(() -> runStream(id, urlStr, headersObj, body, req));
+    }
+
+    @PluginMethod
+    public void getJson(PluginCall call) {
+        final String urlStr = call.getString("url");
+        final JSObject headersObj = call.getObject("headers", new JSObject());
+
+        if (urlStr == null || urlStr.isEmpty()) {
+            call.reject("缺少必需参数 url");
+            return;
+        }
+        if (!urlStr.startsWith("https://")) {
+            call.reject("仅允许 HTTPS 接口地址");
+            return;
+        }
+
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(urlStr);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setDoInput(true);
+                conn.setUseCaches(false);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+
+                if (headersObj != null) {
+                    Iterator<String> keys = headersObj.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        String val = headersObj.getString(key);
+                        if (val != null) {
+                            conn.setRequestProperty(key, val);
+                        }
+                    }
+                }
+
+                int status = conn.getResponseCode();
+                boolean ok = status >= 200 && status < 300;
+                String contentType = conn.getContentType();
+
+                StringBuilder sb = new StringBuilder();
+                InputStream stream = ok ? conn.getInputStream() : conn.getErrorStream();
+                if (stream != null) {
+                    try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                        char[] buf = new char[512];
+                        int read;
+                        while ((read = reader.read(buf)) != -1) {
+                            sb.append(buf, 0, read);
+                        }
+                    }
+                }
+
+                JSObject res = new JSObject();
+                res.put("status", status);
+                res.put("ok", ok);
+                res.put("contentType", contentType != null ? contentType : "");
+                res.put("body", sb.toString());
+                call.resolve(res);
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                call.reject(msg != null && !msg.isEmpty() ? msg : e.getClass().getSimpleName());
+            } finally {
+                if (conn != null) {
+                    try {
+                        conn.disconnect();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        });
     }
 
     @PluginMethod

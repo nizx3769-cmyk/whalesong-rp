@@ -71,6 +71,10 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   reasoning?: string;
+  /** 多候选回复（换一条 / 重写时保留旧版，便于左右切换） */
+  variants?: string[];
+  variantReasonings?: string[];
+  activeVariant?: number;
   createdAt: number;
 }
 
@@ -83,6 +87,8 @@ export interface ChatSession {
   updatedAt: number;
 }
 
+export type ThinkingMode = 'off' | 'on';
+
 export interface AppSettings {
   apiKey: string;
   baseUrl: string;
@@ -93,6 +99,7 @@ export interface AppSettings {
   userName: string;
   userPersona: string;
   theme: ThemeMode;
+  thinkingMode: ThinkingMode;
   maxHistoryMessages: number;
   temperature: number | null;
   fontSize: 'sm' | 'md' | 'lg';

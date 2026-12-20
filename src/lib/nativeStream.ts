@@ -8,6 +8,10 @@ export interface SseStreamPluginInterface {
     body: string;
   }): Promise<{ id: string }>;
   abortStream(options: { id: string }): Promise<void>;
+  getJson(options: {
+    url: string;
+    headers: Record<string, string>;
+  }): Promise<{ status: number; ok: boolean; contentType: string; body: string }>;
   addListener(
     eventName: 'sseStatus',
     listenerFunc: (event: { id: string; status: number; ok: boolean; contentType: string }) => void,
@@ -35,8 +39,15 @@ export interface NativeStreamResult {
   rawText: string;
 }
 
+export async function nativeGet(options: {
+  url: string;
+  headers: Record<string, string>;
+}): Promise<{ status: number; ok: boolean; contentType: string; body: string }> {
+  return SseStream.getJson(options);
+}
+
 /**
- * 在安卓 Capacitor 原生层发起 POST 请求并逐块接收 UTF-8 流式响应（完全绕开 WebView CORS）。
+ * 在安卓 Capacitor 原生 App 发起 POST 请求并逐块接收 UTF-8 流式响应（完全绕开 WebView CORS）。
  */
 export async function nativePostStream(options: {
   url: string;

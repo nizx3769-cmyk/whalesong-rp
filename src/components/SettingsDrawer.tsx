@@ -3,9 +3,11 @@ import { Download, Eye, EyeOff, Trash2, Upload, X } from 'lucide-react';
 import type { AppSettings, PresetMeta } from '../types';
 import { validateCustomPreset } from '../lib/presetCompiler';
 import { isNativeAndroid } from '../lib/nativeStream';
+import { BalanceStatus } from './BalanceStatus';
 
 interface SettingsDrawerProps {
   settings: AppSettings;
+  balanceRefreshToken: number;
   onChange: (patch: Partial<AppSettings>) => void;
   presets: PresetMeta[];
   onImportPreset: (preset: PresetMeta) => void;
@@ -17,6 +19,7 @@ interface SettingsDrawerProps {
 
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   settings,
+  balanceRefreshToken,
   onChange,
   presets,
   onImportPreset,
@@ -99,7 +102,31 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 {showKey ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
-            <span className="field-hint">仅保存在当前浏览器 localStorage，不会写入服务端。</span>
+            <BalanceStatus settings={settings} refreshToken={balanceRefreshToken} />
+            <span className="field-hint">仅保存在当前浏览器本地，不会写入任何服务器数据库。</span>
+          </div>
+
+          <div className="field">
+            <label>对话速度模式</label>
+            <div className="seg-group">
+              <button
+                type="button"
+                className={`seg-btn ${settings.thinkingMode === 'off' ? 'active' : ''}`}
+                onClick={() => onChange({ thinkingMode: 'off' })}
+              >
+                快聊（推荐，省钱出字快）
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${settings.thinkingMode === 'on' ? 'active' : ''}`}
+                onClick={() => onChange({ thinkingMode: 'on' })}
+              >
+                深想（更慢更费）
+              </button>
+            </div>
+            <span className="field-hint">
+              关闭思考模式后回复更快、更省余额，高级设置里的温度参数也会实际生效（仅对 DeepSeek 官方生效）。
+            </span>
           </div>
 
           <div className="field">
@@ -234,7 +261,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           <div className="field">
             <label>备份与恢复（强烈建议手机用户定期导出）</label>
             <div className="field-hint">
-              iOS Safari 偶尔会清理长期未打开网页的本地存储；导出 JSON（不含 API Key）可随时恢复。
+              备份文件包含全部对话明文（不含 API Key），请妥善保管。iOS Safari 偶尔会清理长期未打开网页的本地存储，建议定期导出。
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn-sm" onClick={onExportBackup}>
@@ -349,7 +376,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
 
               <div className="field">
-                <label>Temperature（留空使用模型默认）</label>
+                <label>Temperature（留空使用模型默认，快聊模式下生效）</label>
                 <input
                   className="input"
                   type="number"

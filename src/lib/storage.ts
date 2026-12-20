@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   userName: '你',
   userPersona: '',
   theme: 'paper',
+  thinkingMode: 'off',
   maxHistoryMessages: 30,
   temperature: null,
   fontSize: 'md',
