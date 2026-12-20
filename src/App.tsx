@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
   Edit3,
   Menu,
   MessageSquarePlus,
@@ -21,7 +22,6 @@ import {
 import type { AppSettings, BackupPayload, CharacterCard, ChatMessage, ChatSession, PresetMeta } from './types';
 import { BUILTIN_PRESETS, compilePresetMessages } from './lib/presetCompiler';
 import { streamChatCompletion } from './lib/chatClient';
-import { isNativeAndroid } from './lib/nativeStream';
 import { splitHistoryForMemory, summarizeHistoryBatch } from './lib/memory';
 import { buildBackup, dbApi, downloadTextFile, loadSettings, saveSettings } from './lib/storage';
 import { SetupView } from './components/SetupView';
@@ -95,6 +95,7 @@ export default function App() {
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [lastStats, setLastStats] = useState<{ trimmed: number } | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const summarizingRef = useRef<Set<string>>(new Set());
@@ -871,9 +872,7 @@ export default function App() {
               )}
               <div style={{ minWidth: 0 }}>
                 <div className="topbar-title">{activeChar.name}</div>
-                <div className="topbar-subtitle">
-                  {settings.model || 'deepseek-flash'} · 点击可编辑设定
-                </div>
+                <div className="topbar-subtitle">点击编辑设定</div>
               </div>
             </button>
           </div>
@@ -936,7 +935,9 @@ export default function App() {
           onScroll={() => {
             const el = scrollRef.current;
             if (!el) return;
-            stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+            const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+            stickToBottomRef.current = dist < 96;
+            setShowScrollBottom(dist > 140);
           }}
         >
           <div className="messages-inner">
@@ -1073,27 +1074,29 @@ export default function App() {
                         <>
                           <button
                             type="button"
-                            className="icon-btn sm"
+                            className="msg-action-btn"
                             title="换一条（保留旧回复可切换）"
                             onClick={() => void handleRegenerate()}
                             disabled={isStreaming}
                           >
                             <RefreshCw size={13} />
+                            换一条
                           </button>
                           <button
                             type="button"
-                            className="icon-btn sm"
+                            className="msg-action-btn"
                             title="续写这段"
                             onClick={() => void handleContinue()}
                             disabled={isStreaming}
                           >
                             <Wand2 size={13} />
+                            续写
                           </button>
                         </>
                       )}
                       <button
                         type="button"
-                        className="icon-btn sm"
+                        className="msg-action-btn"
                         title="编辑这条消息"
                         onClick={() => {
                           setEditingMsgId(msg.id);
@@ -1101,14 +1104,16 @@ export default function App() {
                         }}
                       >
                         <Edit3 size={13} />
+                        编辑
                       </button>
                       <button
                         type="button"
-                        className="icon-btn sm danger"
+                        className="msg-action-btn danger"
                         title="删除这条消息"
                         onClick={() => void handleDeleteMessage(msg.id)}
                       >
                         <Trash2 size={13} />
+                        删除
                       </button>
                     </div>
                   )}
@@ -1117,6 +1122,24 @@ export default function App() {
             })}
           </div>
         </div>
+
+        {showScrollBottom && (
+          <button
+            type="button"
+            className="jump-bottom-btn"
+            onClick={() => {
+              stickToBottomRef.current = true;
+              setShowScrollBottom(false);
+              scrollRef.current?.scrollTo({
+                top: scrollRef.current.scrollHeight,
+                behavior: 'smooth',
+              });
+            }}
+          >
+            <ChevronDown size={15} />
+            回到底部
+          </button>
+        )}
 
         <footer className="composer-wrap">
           <div className="composer-inner">
@@ -1147,26 +1170,6 @@ export default function App() {
               >
                 原话保留
               </button>
-              {activeSession && activeSession.messages.length > 0 && (
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => void handleContinue()}
-                  disabled={isStreaming}
-                >
-                  <Wand2 size={11} />
-                  续写
-                </button>
-              )}
-              <button
-                type="button"
-                className="chip"
-                onClick={() => void handleRegenerate()}
-                disabled={isStreaming || !activeSession || activeSession.messages.length === 0}
-              >
-                <RefreshCw size={11} />
-                换一条
-              </button>
             </div>
 
             <div className="composer-box">
@@ -1174,12 +1177,12 @@ export default function App() {
                 ref={textareaRef}
                 className="composer-textarea"
                 rows={1}
-                placeholder="输入你的动作、对白或剧情推进…（Enter 发送，Shift+Enter 换行）"
+                placeholder="输入你的动作、对白或剧情推进…"
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);
                   e.target.style.height = 'auto';
-                  e.target.style.height = `${Math.min(e.target.scrollHeight, 168)}px`;
+                  e.target.style.height = `${Math.min(e.target.scrollHeight, 152)}px`;
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1191,43 +1194,36 @@ export default function App() {
               {isStreaming ? (
                 <button
                   type="button"
-                  className="btn btn-danger btn-sm"
+                  className="btn btn-danger btn-send"
                   onClick={handleStop}
                   title="停止生成"
                 >
-                  <Square size={14} fill="currentColor" />
+                  <Square size={13} fill="currentColor" />
                   停止
                 </button>
               ) : (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-send"
                   onClick={() => void handleSend()}
                   disabled={!input.trim()}
                 >
-                  <Send size={14} />
+                  <Send size={13} />
                   发送
                 </button>
               )}
             </div>
 
-            <div className="composer-status">
-              <span>
-                预设：{activePreset.name} v{activePreset.version} ·{' '}
-                {settings.thinkingMode === 'on' ? '深想' : '快聊'} ·{' '}
-                {isNativeAndroid()
-                  ? '安卓原生直连'
-                  : settings.connectionMode === 'proxy'
-                    ? '本地/云端转发'
-                    : '浏览器直连'}
-              </span>
-              {summarizingSessionId === activeSession?.id ? (
-                <span>正在整理剧情回顾…</span>
-              ) : (
-                lastStats &&
-                lastStats.trimmed > 0 && <span>已自动省略早期 {lastStats.trimmed} 条对话</span>
-              )}
-            </div>
+            {(summarizingSessionId === activeSession?.id || (lastStats && lastStats.trimmed > 0)) && (
+              <div className="composer-status">
+                {summarizingSessionId === activeSession?.id ? (
+                  <span>正在整理剧情回顾…</span>
+                ) : (
+                  lastStats &&
+                  lastStats.trimmed > 0 && <span>已自动省略早期 {lastStats.trimmed} 条对话</span>
+                )}
+              </div>
+            )}
           </div>
         </footer>
       </main>

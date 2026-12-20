@@ -91,7 +91,17 @@ export const RichNovelText: React.FC<RichNovelTextProps> = ({ content, reasoning
           </p>
         );
       })}
-      {blocks.length === 0 && streaming && <span className="streaming-cursor" />}
+      {blocks.length === 0 && streaming && !reasoning && (
+        <div className="waiting-indicator">
+          <span className="waiting-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>正在落笔…</span>
+        </div>
+      )}
+      {blocks.length === 0 && streaming && reasoning && <span className="streaming-cursor" />}
     </div>
   );
 };

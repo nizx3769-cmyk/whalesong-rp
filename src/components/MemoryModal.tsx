@@ -46,6 +46,7 @@ export const MemoryModal: React.FC<MemoryModalProps> = ({
   return (
     <div className="overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-handle" aria-hidden="true" />
         <div className="modal-header">
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookOpen size={17} />

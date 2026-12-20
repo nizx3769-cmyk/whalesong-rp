@@ -117,15 +117,13 @@ export const SetupView: React.FC<SetupViewProps> = ({
         <div className="setup-hero">
           <img src="/icon.svg" alt="鲸歌 RP" />
           <h1>鲸歌 · 极简角色扮演</h1>
-          <p>
-            不用自己拆分人设、世界观、语气口吻、防出戏规则和开场白。把整篇文档丢进来，AI 会完整读懂全部设定，打开就能聊。
-          </p>
+          <p>整篇设定丢进来，打开就能聊，无需自己拆分格式。</p>
         </div>
 
         <div className="banner info">
-          <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+          <ShieldCheck size={17} style={{ flexShrink: 0, marginTop: 2 }} />
           <span>
-            <strong>纯本地解析与存储：</strong>你的 Word/文本文档、API Key 和聊天记录都只在当前浏览器里处理，不会上传到任何服务器数据库。预设用于提升叙事连贯性，<strong>不绕过</strong> DeepSeek 或服务商的内容审核。
+            <strong>纯本地解析与存储：</strong>文档、API Key 与聊天记录仅保存在本机，不会上传到任何服务器数据库。预设<strong>不绕过</strong>服务商内容审核。
           </span>
         </div>
 
@@ -424,7 +422,7 @@ export const SetupView: React.FC<SetupViewProps> = ({
 
           {error && <div className="banner error">{error}</div>}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+          <div className="setup-actions">
             {existingCharacters.length > 0 && (
               <button type="button" className="btn" onClick={onResumeExisting}>
                 回到已有对话（{existingCharacters.length} 份设定）

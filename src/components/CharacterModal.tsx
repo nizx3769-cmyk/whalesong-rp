@@ -86,6 +86,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   return (
     <div className="overlay" onClick={onClose}>
       <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
+        <div className="sheet-handle" aria-hidden="true" />
         <div className="modal-header">
           <h2>{initial ? `编辑设定：${initial.name}` : '新建 / 导入设定文档'}</h2>
           <button type="button" className="icon-btn" onClick={onClose} title="关闭">
@@ -95,7 +96,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
 
         <div className="modal-body">
           <div
-            className={`dropzone ${dragOver ? 'dragover' : ''}`}
+            className={`dropzone compact ${dragOver ? 'dragover' : ''}`}
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -115,7 +116,9 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                 ? '正在读取文档…'
                 : loadedFileName
                   ? `已载入：${loadedFileName}（点击替换）`
-                  : '点击或拖入 .docx / .txt / .md 整份设定'}
+                  : initial
+                    ? '点击替换 .docx / .txt / .md 整份设定'
+                    : '点击导入 .docx / .txt / .md 整份设定'}
             </div>
             <input
               ref={fileRef}
@@ -144,7 +147,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             <label>全部设定原文 *</label>
             <textarea
               className="textarea"
-              style={{ minHeight: 200 }}
+              style={{ minHeight: 240 }}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="把整份人设、语气口吻、世界观、防出戏规则、背景故事和开场白全粘在这里即可，无需拆分。"
