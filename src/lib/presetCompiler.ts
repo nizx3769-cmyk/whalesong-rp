@@ -128,7 +128,15 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
         case 'charDescription': {
           if (vars.description) {
             systemBuffer.push(
-              `以下为用户提供的完整设定资料（可能同时包含角色人设、语气口吻、世界观、背景、开场白与防出戏要求；请整体理解并完整遵守）：\n\n${replaceMacros(vars.description, vars)}`,
+              [
+                '以下为用户提供的完整设定资料（可能同时包含角色人设、语气口吻、世界观、背景、开场白、以及用户自写的防抢话/字数/视角等规则）。',
+                '规则取舍原则：',
+                '1. 剧情内容、角色人设、语气、世界观、字数上限/下限、视角与更严格的防抢话边界，一律优先遵守用户本轮消息与下方设定资料；',
+                '2. 与本预设通用写作指导重复的规则（如都要求防抢话、连贯、去模板化）不冲突，按更严格的一方执行；',
+                '3. 预设其余部分仅作默认补全（衔接润色、防重复、细节表现），用来保证对话流畅和阅读体验，不要反过来覆盖用户的明确要求。',
+                '',
+                replaceMacros(vars.description, vars),
+              ].join('\n'),
             );
           }
           break;
@@ -206,6 +214,11 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
       messages.push({ role: msg.role, content: replaceMacros(msg.content, vars) });
     }
   } else {
+    if (vars.description) {
+      systemBuffer.push(
+        '【优先顺序复核】若用户设定资料或本轮消息里另有明确的字数限制、人称要求、输出格式或更严格的防抢话边界，一律以用户设定与本轮消息为准；与通用规则重复时从严执行。',
+      );
+    }
     pushSystemBlock(messages, systemBuffer);
   }
 

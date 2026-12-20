@@ -320,10 +320,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <label>模型名称</label>
                   <input
                     className="input"
+                    list="model-suggestions"
                     value={settings.model}
                     onChange={(e) => onChange({ model: e.target.value })}
-                    placeholder="deepseek-chat"
+                    placeholder="deepseek-flash"
                   />
+                  <datalist id="model-suggestions">
+                    <option value="deepseek-flash">DeepSeek-V4.1-Flash-1214（默认推荐）</option>
+                    <option value="deepseek-v4-pro">DeepSeek-V4-Pro（更强推理）</option>
+                  </datalist>
+                  <span className="field-hint">
+                    官方 <code>deepseek-flash</code> 当前对应 1214（旧 <code>deepseek-chat</code> 已于 2026-07-24 下线）。
+                  </span>
                 </div>
                 <div className="field">
                   <label>保留历史消息数</label>

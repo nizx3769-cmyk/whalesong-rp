@@ -64,7 +64,7 @@ export async function streamChatCompletion(
   }
 
   const payload: Record<string, unknown> = {
-    model: settings.model.trim() || 'deepseek-chat',
+    model: settings.model.trim() || 'deepseek-flash',
     messages,
     stream: true,
   };

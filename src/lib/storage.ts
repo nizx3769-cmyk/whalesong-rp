@@ -7,7 +7,7 @@ const SETTINGS_KEY = 'whalesong-rp-settings-v1';
 export const DEFAULT_SETTINGS: AppSettings = {
   apiKey: '',
   baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   proxyUrl: '/api/chat',
   connectionMode: 'proxy',
   activePresetId: 'whalesong-1.0.2',
@@ -24,7 +24,14 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed };
+    // DeepSeek 官方已于 2026-07-24 下线 deepseek-chat / deepseek-reasoner，自动迁移到现行 ID
+    if (merged.baseUrl.toLowerCase().includes('api.deepseek.com')) {
+      const m = merged.model.trim();
+      if (m === 'deepseek-chat' || !m) merged.model = 'deepseek-flash';
+      if (m === 'deepseek-reasoner') merged.model = 'deepseek-v4-pro';
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

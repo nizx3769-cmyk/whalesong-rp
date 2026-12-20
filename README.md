@@ -78,7 +78,7 @@ npm run dev
 - **自动吃满前缀缓存**：按 `prompt_order` 把固定规则与角色设定合并放在 `chatHistory` 之前，降低长对话 token 成本。
 - **整份设定直入（零拆解负担）**：纯浏览器解析 `.docx`（基于 `fflate` 解压 `word/document.xml`）、`.txt`、`.md` 或大段粘贴文本，原文完整保留给模型（避免正则误拆丢信息），自动猜标题、预览识别到的开场白、统计字数与估算 token（旧版二进制 `.doc` 请另存为 `.docx` 或复制粘贴）。
 - **新手友好交互**：暖纸/夜读双主题、动作（`*斜体*`）与“对白”自然分区渲染、思考过程折叠、一键切人称/原话保留/续写/重写/编辑/删除、本地多角色多会话、一键备份与恢复。
-- **开放兼容**：默认 DeepSeek 官方（`deepseek-chat`），在折叠的「高级设置」里可随时切换其他 OpenAI 兼容 API 或直连本地 Ollama。
+- **开放兼容**：默认 DeepSeek 官方 `deepseek-flash`（当前对应 **`DeepSeek-V4.1-Flash-1214`**，与鲸歌 v1.0.2 调校基准一致；旧 `deepseek-chat` 已下线），在折叠的「高级设置」里可随时切换 `deepseek-v4-pro` 或其他 OpenAI 兼容 API。
 
 ---
 

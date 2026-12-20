@@ -719,7 +719,7 @@ export default function App() {
               <div style={{ minWidth: 0 }}>
                 <div className="topbar-title">{activeChar.name}</div>
                 <div className="topbar-subtitle">
-                  {settings.model || 'deepseek-chat'} · 点击可编辑设定
+                  {settings.model || 'deepseek-flash'} · 点击可编辑设定
                 </div>
               </div>
             </button>
