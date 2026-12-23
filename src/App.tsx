@@ -23,7 +23,8 @@ import type { AppSettings, BackupPayload, CharacterCard, ChatMessage, ChatSessio
 import { BUILTIN_PRESETS, compilePresetMessages } from './lib/presetCompiler';
 import { streamChatCompletion } from './lib/chatClient';
 import { splitHistoryForMemory, summarizeHistoryBatch } from './lib/memory';
-import { buildBackup, dbApi, downloadTextFile, loadSettings, saveSettings } from './lib/storage';
+import { buildBackup, dbApi, exportTextFile, loadSettings, saveSettings } from './lib/storage';
+import { extractContinuationText, stripBubbleTags } from './lib/novelFormat';
 import { SetupView } from './components/SetupView';
 import { CharacterModal } from './components/CharacterModal';
 import { SettingsDrawer } from './components/SettingsDrawer';
@@ -454,14 +455,23 @@ export default function App() {
       return exists ? prev.map((s) => (s.id === updatedBase.id ? updatedBase : s)) : [updatedBase, ...prev];
     });
 
-    let accContent = baseContent;
+    const isAppending = appendToLastAssistant && lastMsg?.role === 'assistant';
+    const cleanBaseContent = isAppending ? stripBubbleTags(baseContent, false) : '';
+    let accContent = isAppending ? cleanBaseContent : baseContent;
+    let rawContinueBuffer = '';
     let accReasoning = baseReasoning;
 
     try {
       await streamChatCompletion(settings, compiled.messages, {
         signal: controller.signal,
         onDelta: (textChunk, reasoningChunk) => {
-          accContent += textChunk;
+          if (isAppending) {
+            rawContinueBuffer += textChunk;
+            const deduped = extractContinuationText(cleanBaseContent, rawContinueBuffer, true);
+            accContent = deduped ? cleanBaseContent + deduped : cleanBaseContent;
+          } else {
+            accContent += textChunk;
+          }
           if (reasoningChunk) accReasoning += reasoningChunk;
           setSessions((prev) =>
             prev.map((s) => {
@@ -474,6 +484,11 @@ export default function App() {
           );
         },
       });
+
+      if (isAppending) {
+        const finalDeduped = extractContinuationText(cleanBaseContent, rawContinueBuffer, false);
+        accContent = finalDeduped ? cleanBaseContent + finalDeduped : cleanBaseContent;
+      }
 
       const finalMessages = workingMessages.map((m) => applyMsgUpdate(m, accContent, accReasoning));
       const savedSession: ChatSession = {
@@ -504,6 +519,10 @@ export default function App() {
         // 换一条失败且未输出文字时，无损回滚到原来的候选回复
         await persistSession({ ...baseSession, updatedAt: Date.now() });
       } else {
+        if (isAppending) {
+          const partialDeduped = extractContinuationText(cleanBaseContent, rawContinueBuffer, false);
+          accContent = partialDeduped ? cleanBaseContent + partialDeduped : baseContent;
+        }
         const cleanedMessages = workingMessages
           .map((m) => applyMsgUpdate(m, accContent, accReasoning))
           .filter((m) => m.id !== assistantMsgId || m.content.trim().length > 0 || appendToLastAssistant || addVariant);
@@ -642,10 +661,10 @@ export default function App() {
     updateSettings({ activePresetId: next.id });
   };
 
-  const handleExportBackup = () => {
+  const handleExportBackup = async () => {
     const payload = buildBackup({ characters, sessions, customPresets, settings });
     const date = new Date().toISOString().slice(0, 10);
-    downloadTextFile(`whalesong-rp-backup-${date}.json`, JSON.stringify(payload, null, 2));
+    return exportTextFile(`whalesong-rp-backup-${date}.json`, JSON.stringify(payload, null, 2));
   };
 
   const handleImportBackup = async (file: File) => {

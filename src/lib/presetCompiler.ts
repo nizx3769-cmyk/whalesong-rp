@@ -1,6 +1,7 @@
 import whalesongJson from '../presets/whalesong-1.0.2.json';
 import zhiyuJson from '../presets/zhiyu-1.1.1.json';
 import type { CharacterCard, ChatMessage, PresetMeta, TavPresetJson } from '../types';
+import { stripBubbleTags } from './novelFormat';
 
 export const BUILTIN_PRESETS: PresetMeta[] = [
   {
@@ -114,10 +115,20 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
   const wiFmt = preset.wi_format || '{0}';
   const exampleHeader = preset.new_example_chat_prompt || '[示例对话]';
 
+  const isContinue = mode === 'continue';
+  const lastActive = activeHistory[activeHistory.length - 1];
+  const lastAssistantText =
+    isContinue && lastActive?.role === 'assistant'
+      ? stripBubbleTags(replaceMacros(lastActive.content, vars), false).trim()
+      : '';
+
   for (const item of orderItems) {
     if (!item.enabled) continue;
     const entry = promptMap.get(item.identifier);
     if (!entry) continue;
+
+    // 续写模式下跳过 chatHistory 之后的整轮重写/生成锚点（否则会逼模型把本轮内容重吐一遍）
+    if (isContinue && seenHistory) continue;
 
     if (entry.marker) {
       switch (entry.identifier) {
@@ -188,9 +199,13 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
             messages.push({ role: 'system', content: replaceMacros(preset.new_chat_prompt, vars) });
           } else {
             for (const msg of activeHistory) {
+              const rawContent = replaceMacros(msg.content, vars);
               messages.push({
                 role: msg.role,
-                content: replaceMacros(msg.content, vars),
+                content:
+                  isContinue && msg === lastActive && msg.role === 'assistant'
+                    ? stripBubbleTags(rawContent, false)
+                    : rawContent,
               });
             }
           }
@@ -225,7 +240,7 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
     for (const msg of activeHistory) {
       messages.push({ role: msg.role, content: replaceMacros(msg.content, vars) });
     }
-  } else {
+  } else if (!isContinue) {
     if (vars.description) {
       systemBuffer.push(
         '【优先顺序复核】若用户设定资料或本轮消息里另有明确的字数限制、人称要求、输出格式或更严格的防抢话边界，一律以用户设定与本轮消息为准；与通用规则重复时从严执行。',
@@ -234,11 +249,27 @@ export function compilePresetMessages(opts: CompileOptions): CompileResult {
     pushSystemBlock(messages, systemBuffer);
   }
 
-  if (mode === 'continue') {
-    const nudge = preset.continue_nudge_prompt
-      ? replaceMacros(preset.continue_nudge_prompt, vars)
-      : '请从上一条回复的末尾自然续写，不要重复已有内容。';
-    messages.push({ role: 'user', content: nudge });
+  if (isContinue) {
+    if (lastAssistantText) {
+      const tailAnchor =
+        lastAssistantText.length > 120 ? lastAssistantText.slice(-120) : lastAssistantText;
+      messages.push({
+        role: 'user',
+        content: [
+          '[续写指令] 请紧接上一条助手回复的末尾继续往下写下一段剧情或未说完的句子。',
+          `上文末尾锚点：「${tailAnchor}」`,
+          '严格要求：',
+          '1. 直接从锚点最后一个字符之后开始输出全新正文，不要重复、改写或摘要锚点及任何已生成内容；',
+          '2. 不要重新润色或复述玩家上一轮输入；',
+          '3. 只输出纯小说正文，不要使用 <bubble> 或 </bubble> 标签包裹，也不要解释本指令。',
+        ].join('\n'),
+      });
+    } else {
+      const nudge = preset.continue_nudge_prompt
+        ? replaceMacros(preset.continue_nudge_prompt, vars)
+        : '请从上一条回复的末尾自然续写，不要重复已有内容，不要使用 <bubble> 标签。';
+      messages.push({ role: 'user', content: nudge });
+    }
   } else if (activeHistory.length === 0) {
     messages.push({
       role: 'user',

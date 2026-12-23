@@ -9,7 +9,7 @@ import {
   MAX_SETTING_FILE_BYTES,
   parseSettingFile,
 } from '../src/lib/docParser';
-import { stripBubbleTags } from '../src/lib/novelFormat';
+import { extractContinuationText, stripBubbleTags } from '../src/lib/novelFormat';
 import { formatBalanceText, isOfficialDeepSeekBaseUrl } from '../src/lib/balanceClient';
 import { buildSummaryPromptMessages, splitHistoryForMemory } from '../src/lib/memory';
 import type { ChatMessage } from '../src/types';
@@ -72,19 +72,27 @@ describe('presetCompiler', () => {
     expect(nonSystem.map((m) => m.content)).toEqual(['第7句', '第8句', '第9句', '第10句']);
   });
 
-  it('appends continue_nudge_prompt in continue mode', () => {
+  it('omits post-history rewrite anchors and attaches tail anchor in continue mode', () => {
     const res = compilePresetMessages({
       preset: BUILTIN_PRESETS[0].data,
       character: sampleChar,
       userName: '你',
       userPersona: '',
-      history: [{ id: '1', role: 'assistant', content: '他刚开口说道——', createdAt: 1 }],
+      history: [{ id: '1', role: 'assistant', content: '<bubble>他刚开口说道——</bubble>', createdAt: 1 }],
       maxHistoryMessages: 30,
       mode: 'continue',
     });
     const last = res.messages[res.messages.length - 1];
     expect(last.role).toBe('user');
-    expect(last.content).toContain('截断位置');
+    expect(last.content).toContain('上文末尾锚点');
+    expect(last.content).toContain('他刚开口说道——');
+    expect(last.content).not.toContain('</bubble>」');
+
+    const afterHistory = res.messages.slice(res.messages.findIndex((m) => m.role === 'assistant') + 1);
+    const joinedAfter = afterHistory.map((m) => m.content).join('\n');
+    expect(joinedAfter).not.toContain('先把全部戏内素材润色');
+    expect(joinedAfter).not.toContain('正文写在 <bubble> 与 </bubble> 之间');
+    expect(joinedAfter).not.toContain('【优先顺序复核】');
   });
 
   it('deep-validates custom preset JSON entries', () => {
@@ -153,6 +161,27 @@ describe('stripBubbleTags', () => {
     expect(stripBubbleTags('<bubble>\n正在输入……</', true)).toBe('正在输入……');
     expect(stripBubbleTags('数值满足 a < 5 且 b > 3', false)).toBe('数值满足 a < 5 且 b > 3');
     expect(stripBubbleTags('数值满足 a < 5 且 b > 3', true)).toBe('数值满足 a < 5 且 b > 3');
+  });
+
+  it('deduplicates repeated previous content and bubble wrappers on continuation', () => {
+    const existing = '<bubble>门楣上的铜铃轻响了两声，林夏正蹲在书架边整理旧杂志，听见动静抬起头，推了推眼镜说道：“这么晚还跑出来，外头的风没把伞吹翻吧？”</bubble>';
+    const repeatedFull =
+      '<bubble>门楣上的铜铃轻响了两声，林夏正蹲在书架边整理旧杂志，听见动静抬起头，推了推眼镜说道：“这么晚还跑出来，外头的风没把伞吹翻吧？”\n\n她起身抽了两张纸巾递过来。</bubble>';
+    expect(extractContinuationText(existing, repeatedFull, false)).toBe('\n\n她起身抽了两张纸巾递过来。');
+
+    // Seam overlap
+    expect(extractContinuationText('他刚开口说道——', '说道——“别急着走。”', false)).toBe('“别急着走。”');
+
+    // Restarted from start with minor wording tweak near middle, ending matches tail anchor
+    const repeatedTweaked =
+      '门楣上的铜铃轻响了两声，林夏正蹲在书架边整理新杂志，听见动静抬起头，扶了扶眼镜说：“这么晚还跑出来，外头的风没把伞吹翻吧？”她转身倒了杯热茶。';
+    expect(extractContinuationText(existing, repeatedTweaked, false)).toBe('她转身倒了杯热茶。');
+
+    // Streaming hold while model is still re-emitting existing prefix
+    expect(extractContinuationText(existing, '<bubble>门楣上的铜铃轻响了两声，林夏', true)).toBe('');
+
+    // Clean normal continuation untouched
+    expect(extractContinuationText(existing, '她起身去泡热茶。', false)).toBe('她起身去泡热茶。');
   });
 });
 

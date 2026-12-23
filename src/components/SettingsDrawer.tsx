@@ -12,7 +12,7 @@ interface SettingsDrawerProps {
   presets: PresetMeta[];
   onImportPreset: (preset: PresetMeta) => void;
   onDeleteCustomPreset: (id: string) => void;
-  onExportBackup: () => void;
+  onExportBackup: () => Promise<{ saved: boolean; cancelled: boolean; method: 'android-picker' | 'browser-download' }>;
   onImportBackup: (file: File) => Promise<void>;
   onClose: () => void;
 }
@@ -29,7 +29,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
 }) => {
   const [showKey, setShowKey] = useState(false);
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error' | 'info'; text: string } | null>(null);
   const presetInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
 
@@ -64,6 +64,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       setMsg({ kind: 'ok', text: '备份恢复成功' });
     } catch (e) {
       setMsg({ kind: 'error', text: e instanceof Error ? e.message : '备份恢复失败' });
+    }
+  };
+
+  const handleExportClick = async () => {
+    setMsg(null);
+    try {
+      const res = await onExportBackup();
+      if (res.cancelled) {
+        setMsg({ kind: 'info', text: '已取消导出' });
+      } else if (res.method === 'android-picker') {
+        setMsg({ kind: 'ok', text: '备份文件已保存到所选位置' });
+      } else {
+        setMsg({ kind: 'ok', text: '已开始下载备份文件' });
+      }
+    } catch (e) {
+      setMsg({ kind: 'error', text: e instanceof Error ? e.message : '导出备份失败' });
     }
   };
 
@@ -301,7 +317,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               备份含对话明文（不含 API Key），请妥善保管；手机浏览器偶尔清理本地存储，建议定期导出。
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn btn-sm" style={{ flex: 1 }} onClick={onExportBackup}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => void handleExportClick()}
+              >
                 <Download size={14} />
                 导出全部备份
               </button>

@@ -1,4 +1,16 @@
+import { registerPlugin } from '@capacitor/core';
 import type { AppSettings, BackupPayload, CharacterCard, ChatSession, PresetMeta } from '../types';
+import { isNativeAndroid } from './nativeStream';
+
+interface FileExportPluginInterface {
+  saveTextFile(options: {
+    filename: string;
+    content: string;
+    mimeType?: string;
+  }): Promise<{ saved: boolean; cancelled?: boolean }>;
+}
+
+const FileExport = registerPlugin<FileExportPluginInterface>('FileExport');
 
 const DB_NAME = 'whalesong-rp-db';
 const DB_VERSION = 1;
@@ -131,8 +143,30 @@ export function downloadTextFile(filename: string, content: string, mime = 'appl
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // 延时回收 blob URL，避免 iOS Safari / 移动端浏览器尚未读取就被撤销
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1500);
+}
+
+export async function exportTextFile(
+  filename: string,
+  content: string,
+  mime = 'application/json;charset=utf-8',
+): Promise<{ saved: boolean; cancelled: boolean; method: 'android-picker' | 'browser-download' }> {
+  if (isNativeAndroid()) {
+    const cleanMime = mime.split(';')[0].trim() || 'application/json';
+    const res = await FileExport.saveTextFile({ filename, content, mimeType: cleanMime });
+    return {
+      saved: Boolean(res.saved),
+      cancelled: Boolean(res.cancelled),
+      method: 'android-picker',
+    };
+  }
+  downloadTextFile(filename, content, mime);
+  return { saved: true, cancelled: false, method: 'browser-download' };
 }
